@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="440" viewBox="0 0 1200 440" role="img" aria-labelledby="rec-title rec-desc">
+  <title id="rec-title">Six Zero-Cost WeChat Interactive Families</title>
+  <desc id="rec-desc">Six reusable WeChat-safe interaction recipes: click-expand bubbling, exploded detail callout, horizontal swipe gallery, zero-height dual-layer parallax, seamless SVG marquee, and timeline-compiled zine.</desc>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="440" rx="24" fill="#141413"/>
+  <rect x="1" y="1" width="1198" height="438" rx="23" fill="none" stroke="#302E2A" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <circle cx="58" cy="48" r="6" fill="#D4532A"/>
+  <text x="76" y="55" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC',sans-serif">六大零成本交互配方 · 覆盖 90% 商业编辑器高频组件</text>
+  <text x="1148" y="54" text-anchor="end" font-size="18" fill="#9A948A" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">RECIPES</text>
+
+  <!-- Row 1 Col 1: Click-Expand & Bubbling -->
+  <g transform="translate(52 84)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#302E2A" stroke-width="1.5"/>
+    <rect x="20" y="22" width="76" height="54" rx="8" fill="#2A2825" stroke="#4A463F" stroke-width="1.2"/>
+    <rect x="30" y="30" width="56" height="38" rx="6" fill="#141413" stroke="#D4532A" stroke-width="1.5"/>
+    <circle cx="58" cy="49" r="6" fill="#D4532A"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">点击展开 · 嵌套冒泡</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">深层热区一次触发多层揭晓</text>
+    <text x="20" y="128" font-size="16" fill="#D5CFC4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">nested &lt;g&gt; · pointer-events</text>
+  </g>
+
+  <!-- Row 1 Col 2: Exploded Callout -->
+  <g transform="translate(425 84)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#302E2A" stroke-width="1.5"/>
+    <rect x="20" y="22" width="76" height="54" rx="8" fill="#2A2825"/>
+    <circle cx="42" cy="56" r="6" fill="#D4532A"/>
+    <path d="M 46 52 L 64 34 L 88 34" fill="none" stroke="#F5F1E8" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">产品拆解 · 生长连线</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">爆炸图错峰弹出细节与标注</text>
+    <text x="20" y="128" font-size="16" fill="#D4532A" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">pathLength="100" · dashoffset</text>
+  </g>
+
+  <!-- Row 1 Col 3: Swipe Gallery -->
+  <g transform="translate(798 84)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#302E2A" stroke-width="1.5"/>
+    <rect x="20" y="24" width="38" height="50" rx="6" fill="#F5F1E8"/>
+    <rect x="64" y="24" width="32" height="50" rx="6" fill="#52B788" opacity="0.85"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">跟手横滑画廊</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">多角度实拍与配色原生横滑</text>
+    <text x="20" y="128" font-size="16" fill="#D5CFC4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">overflow-x: auto · flex gallery</text>
+  </g>
+
+  <!-- Row 2 Col 1: Dual-Layer Parallax -->
+  <g transform="translate(52 256)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#302E2A" stroke-width="1.5"/>
+    <rect x="20" y="22" width="60" height="44" rx="6" fill="#302E2A"/>
+    <rect x="36" y="34" width="60" height="44" rx="6" fill="#F5F1E8" opacity="0.92"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">零高度双层视差</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">底景静止而前景透明层横滑</text>
+    <text x="20" y="128" font-size="16" fill="#D5CFC4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">height: 0; overflow: visible</text>
+  </g>
+
+  <!-- Row 2 Col 2: Seamless Auto Marquee -->
+  <g transform="translate(425 256)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#302E2A" stroke-width="1.5"/>
+    <rect x="20" y="30" width="76" height="38" rx="6" fill="#2A2825"/>
+    <rect x="26" y="38" width="26" height="22" rx="4" fill="#D4532A"/>
+    <rect x="58" y="38" width="26" height="22" rx="4" fill="#F5F1E8" opacity="0.8"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">无缝自动跑马灯</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">双份首尾衔接，比 CSS 更稳</text>
+    <text x="20" y="128" font-size="16" fill="#D5CFC4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">animateTransform translate</text>
+  </g>
+
+  <!-- Row 2 Col 3: Multi-Screen Timeline Zine -->
+  <g transform="translate(798 256)">
+    <rect x="0" y="0" width="350" height="154" rx="14" fill="#1F1E1C" stroke="#52B788" stroke-width="1.2"/>
+    <rect x="20" y="28" width="44" height="10" rx="5" fill="#52B788"/>
+    <rect x="38" y="46" width="54" height="10" rx="5" fill="#D4532A"/>
+    <rect x="26" y="64" width="60" height="10" rx="5" fill="#9A948A"/>
+    <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">多屏时间轴长卷</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">写秒数时码，自动算 keyTimes</text>
+    <text x="20" y="128" font-size="16" fill="#52B788" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">timeline.json → SMIL zine</text>
+  </g>
+</svg>

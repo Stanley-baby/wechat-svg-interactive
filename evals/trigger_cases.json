@@ -1,0 +1,81 @@
+{
+  "recommended_threshold": 0.30,
+  "negative_patterns": [
+    "帮我写一篇完整公众号文章",
+    "只要文字排版",
+    "纯 Markdown 排版",
+    "不需要动画",
+    "不需要交互",
+    "做一个微信小程序小游戏",
+    "用 JavaScript 写一个网页动画",
+    "full-article copywriting",
+    "plain markdown layout without interaction",
+    "mini-program game"
+  ],
+  "should_trigger": [
+    {
+      "text": "帮我看看这篇微信公众号产品文章，哪里适合加 SVG 互动动画、加几个、为什么，再帮我生成代码。",
+      "family": "diagnose_and_build"
+    },
+    {
+      "text": "先从 iSVG 案例库里挑几个像喜茶、Apple、LV 那样高端有调性的参考案例跟我对齐，再帮我做公众号 SVG 交互模块。",
+      "family": "isvg_reference_alignment"
+    },
+    {
+      "text": "给我的公众号推文做一个点击展开产品内部细节的 SVG 交互模块，要符合微信白名单，顺便出个 375px 手机预览。",
+      "family": "click_expand_module"
+    },
+    {
+      "text": "帮我用无 ID 嵌套冒泡和 pathLength 连线，做一个点一下产品图就长出标注线的公众号 SVG 动效。",
+      "family": "bubbling_callout"
+    },
+    {
+      "text": "老板不给报销 135 和微排版，帮我用免费代码做一个微信公众号左右跟手滑动画廊和双层视差模块。",
+      "family": "zero_cost_scroll_parallax"
+    },
+    {
+      "text": "帮我用 timeline.json 编译一个 6 屏自动播放的微信公众号 SVG 长卷动效，并跑一遍微信白名单校验。",
+      "family": "multi_screen_zine"
+    },
+    {
+      "text": "Plan and build WeChat Official Account SVG interactive modules with high-end iSVG brand references and validate against the WeChat sanitizer whitelist.",
+      "family": "en_diagnose_and_build"
+    },
+    {
+      "text": "Create a WeChat-safe SVG auto marquee and click-to-reveal card with 375px mobile preview.",
+      "family": "en_module_build"
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "text": "帮我从零写一篇 2000 字的吉他包品牌故事公众号文章。",
+      "family": "full_copywriting"
+    },
+    {
+      "text": "把这个 Markdown 文档转换成普通静态公众号排版，不需要动画和交互。",
+      "family": "static_markdown_layout"
+    },
+    {
+      "text": "帮我用 JavaScript 和 Canvas 做一个微信小程序抽奖小游戏。",
+      "family": "js_miniprogram_game"
+    },
+    {
+      "text": "Write a React landing page with GSAP ScrollTrigger animations for our website.",
+      "family": "web_gsap_frontend"
+    }
+  ],
+  "near_neighbor": [
+    {
+      "text": "帮我做一个纯文字排版模板，只调字体字号和段间距，不需要任何 SVG 或互动。",
+      "family": "plain_typography"
+    },
+    {
+      "text": "把这张架构图画成可以导出 PNG 的独立 HTML 架构图。",
+      "family": "architecture_diagram"
+    },
+    {
+      "text": "给我的 135 编辑器付费 VIP 模板写一个导出插件。",
+      "family": "paid_editor_format"
+    }
+  ]
+}

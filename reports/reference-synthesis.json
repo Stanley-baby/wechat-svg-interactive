@@ -1,0 +1,161 @@
+{
+  "skill_name": "wechat-svg-interactive",
+  "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; output WeChat-whitelist-safe click-expand, bubbling multi-layer reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
+  "intent_confidence": {
+    "score": 95,
+    "band": "high",
+    "gate_passed": true,
+    "authoring_ready": true
+  },
+  "github_benchmarks": [],
+  "source_tracks": [
+    {
+      "source_type": "official",
+      "name": "Official workflow product ergonomics",
+      "evidence_mode": "curated-pattern-track",
+      "matched_keywords": [
+        "review"
+      ],
+      "borrow": "Borrow a first-time operator flow that explains itself before it asks for more structure.",
+      "avoid": "Do not mimic product polish that adds UI bulk without improving clarity.",
+      "why_relevant": "This track matches: review."
+    },
+    {
+      "source_type": "research",
+      "name": "Human-in-the-loop verification",
+      "evidence_mode": "curated-pattern-track",
+      "matched_keywords": [
+        "review",
+        "compliance"
+      ],
+      "borrow": "Borrow a review checkpoint wherever trust matters more than raw speed.",
+      "avoid": "Do not force every skill through heavyweight review when the risk is low.",
+      "why_relevant": "This track matches: review, compliance."
+    },
+    {
+      "source_type": "principles",
+      "name": "Boundary-first design",
+      "evidence_mode": "curated-pattern-track",
+      "matched_keywords": [
+        "trigger",
+        "exclude"
+      ],
+      "borrow": "Borrow the discipline of defining what the skill should not own before growing the package.",
+      "avoid": "Do not expand execution assets until route boundaries stay clean.",
+      "why_relevant": "This track matches: trigger, exclude."
+    }
+  ],
+  "synthesis": {
+    "borrow_now": [
+      "Borrow a first-time operator flow that explains itself before it asks for more structure.",
+      "Borrow a review checkpoint wherever trust matters more than raw speed.",
+      "Borrow the discipline of defining what the skill should not own before growing the package."
+    ],
+    "avoid_now": [
+      "Do not mimic product polish that adds UI bulk without improving clarity.",
+      "Do not force every skill through heavyweight review when the risk is low.",
+      "Do not expand execution assets until route boundaries stay clean."
+    ],
+    "quality_risers": [
+      "Use GitHub repositories for concrete package and workflow patterns.",
+      "Use curated official or commercial tracks for entrypoint and operator ergonomics.",
+      "Use research tracks to justify the smallest evaluation loop that still catches regressions.",
+      "Use principle tracks to keep the package small, boundary-aware, and outcome-driven."
+    ],
+    "pattern_gate": {
+      "threshold": 3,
+      "source_count": 3,
+      "accepted": [
+        {
+          "name": "Official workflow product ergonomics",
+          "source_type": "official",
+          "borrow": "Borrow a first-time operator flow that explains itself before it asks for more structure.",
+          "avoid": "Do not mimic product polish that adds UI bulk without improving clarity.",
+          "gates": {
+            "recurrence": true,
+            "generativity": true,
+            "distinctiveness": true,
+            "boundary": true
+          },
+          "passed": [
+            "recurrence",
+            "generativity",
+            "distinctiveness",
+            "boundary"
+          ],
+          "missing": [],
+          "score": 4
+        },
+        {
+          "name": "Human-in-the-loop verification",
+          "source_type": "research",
+          "borrow": "Borrow a review checkpoint wherever trust matters more than raw speed.",
+          "avoid": "Do not force every skill through heavyweight review when the risk is low.",
+          "gates": {
+            "recurrence": true,
+            "generativity": true,
+            "distinctiveness": true,
+            "boundary": true
+          },
+          "passed": [
+            "recurrence",
+            "generativity",
+            "distinctiveness",
+            "boundary"
+          ],
+          "missing": [],
+          "score": 4
+        },
+        {
+          "name": "Boundary-first design",
+          "source_type": "principles",
+          "borrow": "Borrow the discipline of defining what the skill should not own before growing the package.",
+          "avoid": "Do not expand execution assets until route boundaries stay clean.",
+          "gates": {
+            "recurrence": true,
+            "generativity": true,
+            "distinctiveness": true,
+            "boundary": true
+          },
+          "passed": [
+            "recurrence",
+            "generativity",
+            "distinctiveness",
+            "boundary"
+          ],
+          "missing": [],
+          "score": 4
+        }
+      ],
+      "deferred": [],
+      "summary": "3 accepted, 0 deferred using threshold 3/4."
+    },
+    "conflicts": [],
+    "recommendation": {
+      "summary": "Start by borrowing this pattern: Borrow a first-time operator flow that explains itself before it asks for more structure. Avoid this for the first pass: Do not mimic product polish that adds UI bulk without improving clarity.",
+      "borrow_now": [
+        "Borrow a first-time operator flow that explains itself before it asks for more structure.",
+        "Borrow a review checkpoint wherever trust matters more than raw speed."
+      ],
+      "avoid_for_now": [
+        "Do not mimic product polish that adds UI bulk without improving clarity.",
+        "Do not force every skill through heavyweight review when the risk is low."
+      ],
+      "why": "Intent is clear enough, so the system should make the first pattern call quietly.",
+      "user_decision_required": false
+    },
+    "visibility": {
+      "mode": "silent",
+      "user_decision_required": false,
+      "reasons": [],
+      "user_note": "Apply the synthesis quietly unless uncertainty or a real design conflict appears.",
+      "reviewer_note": "Keep the full benchmark and synthesis evidence visible for authors and reviewers."
+    },
+    "decision_prompt": "Use the recommendation by default. Only surface the underlying benchmark tradeoffs when intent is uncertain or a real design conflict needs a deliberate call.",
+    "source_mix": {
+      "github_benchmarks": 0,
+      "curated_tracks": 3,
+      "user_references": 0
+    }
+  }
+}

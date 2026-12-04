@@ -1,0 +1,26 @@
+interface:
+  display_name: "WeChat SVG Interactive"
+  short_description: "Zero-cost WeChat SVG/HTML interactive builder with high-end iSVG reference alignment."
+  default_prompt: "Use $wechat-svg-interactive to diagnose WeChat articles or briefs (what modules, how many, why), align with verified high-end iSVG brand references first, then build WeChat-whitelist-safe SVG/HTML modules or timeline-compiled zines with validation and 375px preview."
+compatibility:
+  canonical_format: "agent-skills"
+  adapter_targets:
+    - "openai"
+    - "claude"
+    - "generic"
+    - "vscode"
+  activation:
+    mode: "manual"
+    paths: []
+  execution:
+    context: "inline"
+    shell: "bash"
+  trust:
+    source_tier: "local"
+    remote_inline_execution: "forbid"
+    remote_metadata_policy: "allow-metadata-only"
+  degradation:
+    openai: "metadata-adapter"
+    claude: "neutral-source-plus-adapter"
+    generic: "neutral-source"
+    vscode: "agent-skills-source-with-vscode-notes"

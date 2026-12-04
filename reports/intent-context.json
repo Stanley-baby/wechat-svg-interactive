@@ -1,0 +1,33 @@
+{
+  "job": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
+  "real_inputs": [
+    "WeChat article draft, product brief, image assets/URLs, or specific interactive animation request"
+  ],
+  "primary_output": "Diagnostic module placement plan (what, how many, why), WeChat-safe HTML/SVG code, 375px mobile preview HTML, timeline.json compilation when needed, and 0-error validator report",
+  "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; output WeChat-whitelist-safe click-expand, bubbling multi-layer reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
+  "exclusions": [
+    "Full-article copywriting, plain Markdown layout without interaction, JS/mini-program games, paid commercial editor proprietary formats"
+  ],
+  "constraints": [
+    "Zero paid editor cost; strictly comply with WeChat sanitizer whitelist (no id, style block, script, clipPath, mask, filters, xlink:href, or >1MB payloads); dynamically determine module count from article needs"
+  ],
+  "standards": [
+    "Pass validate_wechat_svg.py with 0 errors and verify mobile real-device and dark-mode checklist"
+  ],
+  "correction": "",
+  "user_references": [],
+  "skill_name": "",
+  "assumptions": [],
+  "clarification_state": {
+    "decision": "proceed",
+    "rounds_used": 0,
+    "max_rounds": 2,
+    "asked_ambiguities": [],
+    "resolved_ambiguities": [],
+    "correction_pending": false,
+    "blocking_ambiguities": [],
+    "stop_reason": "clear",
+    "inference_quality": "high"
+  },
+  "language": "en"
+}

@@ -1,0 +1,172 @@
+{
+  "optimizer_hints": {
+    "capability": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines with iSVG reference alignment",
+    "inputs": [
+      "WeChat article draft",
+      "product brief",
+      "image assets",
+      "微信公众号文章",
+      "产品资料",
+      "互动需求"
+    ],
+    "trigger_actions": [
+      "plan interactive SVG modules",
+      "align with iSVG references",
+      "build WeChat SVG animation",
+      "compile timeline SVG zine",
+      "validate WeChat SVG whitelist",
+      "微信公众号 SVG 动画",
+      "公众号互动排版",
+      "iSVG 案例参考",
+      "点击展开",
+      "滑动视差",
+      "长卷动效"
+    ],
+    "exclusions": [
+      "full-article copywriting",
+      "static Markdown layout",
+      "JS mini-program games",
+      "paid editor proprietary formats",
+      "纯文字排版",
+      "代写整篇公众号文章",
+      "微信小程序小游戏"
+    ],
+    "artifacts": [
+      "iSVG reference alignment plan",
+      "WeChat-safe HTML/SVG snippet",
+      "timeline.json",
+      "375px preview HTML",
+      "validator report"
+    ]
+  },
+  "fallback_positive_concepts": [
+    "wechat_platform",
+    "svg_interaction",
+    "scroll_parallax",
+    "timeline_zine",
+    "whitelist_validation"
+  ],
+  "positive_concepts": {
+    "wechat_platform": {
+      "weight": 0.30,
+      "phrases": [
+        "wechat official account",
+        "wechat",
+        "wechat-safe",
+        "wechat sanitizer",
+        "微信公众号",
+        "公众号",
+        "推文",
+        "微信白名单",
+        "草稿箱",
+        "375px"
+      ]
+    },
+    "svg_interaction": {
+      "weight": 0.32,
+      "phrases": [
+        "svg",
+        "interactive",
+        "click-expand",
+        "click-to-reveal",
+        "bubbling",
+        "pathlength",
+        "smil",
+        "isvg",
+        "互动动画",
+        "互动排版",
+        "交互模块",
+        "点击展开",
+        "嵌套冒泡",
+        "标注线",
+        "动效"
+      ]
+    },
+    "scroll_parallax": {
+      "weight": 0.22,
+      "phrases": [
+        "swipe gallery",
+        "parallax",
+        "marquee",
+        "auto marquee",
+        "滑动画廊",
+        "左右跟手滑动",
+        "视差",
+        "双层视差",
+        "跑马灯"
+      ]
+    },
+    "timeline_zine": {
+      "weight": 0.22,
+      "phrases": [
+        "timeline.json",
+        "timeline-compiled",
+        "multi-screen",
+        "zine",
+        "长卷",
+        "长卷动效",
+        "自动播放"
+      ]
+    },
+    "whitelist_validation": {
+      "weight": 0.16,
+      "phrases": [
+        "whitelist",
+        "validate",
+        "compliance",
+        "preview",
+        "参考案例",
+        "案例库",
+        "白名单校验",
+        "手机预览",
+        "加几个",
+        "哪里适合加"
+      ]
+    }
+  },
+  "negative_concepts": {
+    "full_copywriting": {
+      "weight": 0.45,
+      "phrases": [
+        "full-article copywriting",
+        "从零写一篇",
+        "帮我写一篇完整",
+        "代写文章"
+      ]
+    },
+    "static_layout": {
+      "weight": 0.45,
+      "phrases": [
+        "static markdown",
+        "plain markdown",
+        "普通静态",
+        "纯文字排版",
+        "不需要动画",
+        "不需要任何 svg",
+        "只调字体字号"
+      ]
+    },
+    "js_or_web_frontend": {
+      "weight": 0.45,
+      "phrases": [
+        "javascript",
+        "canvas",
+        "mini-program",
+        "小程序",
+        "抽奖小游戏",
+        "react landing page",
+        "gsap scrolltrigger"
+      ]
+    },
+    "non_wechat_diagram_or_paid_plugin": {
+      "weight": 0.40,
+      "phrases": [
+        "架构图",
+        "导出 png",
+        "付费 vip 模板",
+        "导出插件",
+        "paid editor proprietary"
+      ]
+    }
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "schema_version": "2.0.0",
+  "name": "wechat-svg-interactive",
+  "title": "WeChat SVG Interactive",
+  "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
+  "trigger_surface": {
+    "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
+    "should_trigger": [
+      "帮我看看这篇微信公众号产品文章，哪里适合加 SVG 互动动画、加几个、为什么，再帮我生成代码。",
+      "先从 iSVG 案例库里挑几个像喜茶、Apple、LV 那样高端有调性的参考案例跟我对齐，再帮我做公众号 SVG 交互模块。",
+      "给我的公众号推文做一个点击展开产品内部细节的 SVG 交互模块，要符合微信白名单，顺便出个 375px 手机预览。",
+      "帮我用无 ID 嵌套冒泡和 pathLength 连线，做一个点一下产品图就长出标注线的公众号 SVG 动效。",
+      "老板不给报销 135 和微排版，帮我用免费代码做一个微信公众号左右跟手滑动画廊和双层视差模块。",
+      "帮我用 timeline.json 编译一个 6 屏自动播放的微信公众号 SVG 长卷动效，并跑一遍微信白名单校验。",
+      "Plan and build WeChat Official Account SVG interactive modules with high-end iSVG brand references and validate against the WeChat sanitizer whitelist.",
+      "Create a WeChat-safe SVG auto marquee and click-to-reveal card with 375px mobile preview."
+    ],
+    "should_not_trigger": [
+      "帮我从零写一篇 2000 字的吉他包品牌故事公众号文章。",
+      "把这个 Markdown 文档转换成普通静态公众号排版，不需要动画和交互。",
+      "帮我用 JavaScript 和 Canvas 做一个微信小程序抽奖小游戏。",
+      "Write a React landing page with GSAP ScrollTrigger animations for our website.",
+      "Full-article copywriting, plain Markdown layout without interaction, JS/mini-program games, paid commercial editor proprietary formats"
+    ],
+    "edge_cases": [
+      "帮我做一个纯文字排版模板，只调字体字号和段间距，不需要任何 SVG 或互动。",
+      "把这张架构图画成可以导出 PNG 的独立 HTML 架构图。",
+      "给我的 135 编辑器付费 VIP 模板写一个导出插件。"
+    ]
+  },
+  "workflow": {
+    "steps": [
+      "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
+      "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+      "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
+      "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
+      "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+    ],
+    "decision_points": [
+      "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
+      "Escalate visible tradeoffs when benchmark patterns conflict with local privacy, naming, or governance constraints.",
+      "Do not silently broaden the skill into adjacent jobs just because the examples are nearby."
+    ],
+    "failure_modes": [
+      "Tables can render as dense grids with weak hierarchy or poor mobile readability.",
+      "Long bullets can make the output look complete while hiding the actual decision logic.",
+      "Screenshots can be captured from the wrong state, wrong viewport, or wrong crop.",
+      "Missing screenshots can cause the skill to invent visual references instead of declaring the gap.",
+      "Footnote markers or dense citation notes can interrupt the reading flow.",
+      "Evidence can be over-attached to obvious statements and under-attached to risky claims.",
+      "Users start invoking the skill for adjacent one-off or explanation-only requests.",
+      "Outputs remain valid but become generic, cluttered, or weakly aligned with the user's domain.",
+      "Borrowed benchmark patterns no longer fit the local job or add ceremony without payoff.",
+      "Skill usage becomes team-critical while ownership, review cadence, or rollback evidence stays informal."
+    ]
+  },
+  "resources": {
+    "references": [
+      "references/interaction-recipes.md",
+      "references/isvg-case-index.md",
+      "references/timeline-dsl.md",
+      "references/wechat-whitelist.md"
+    ],
+    "scripts": [
+      "scripts/build_preview.py",
+      "scripts/search_isvg.py",
+      "scripts/timeline_compile.py",
+      "scripts/validate_wechat_svg.py"
+    ],
+    "assets": [],
+    "reports": [
+      "reports/intent-context.json",
+      "reports/intent-confidence.json",
+      "reports/intent-confidence.md",
+      "reports/reference-synthesis.json",
+      "reports/reference-synthesis.md",
+      "reports/output-risk-profile.json",
+      "reports/output-risk-profile.md",
+      "reports/artifact-design-profile.json",
+      "reports/artifact-design-profile.md",
+      "reports/prompt-quality-profile.json",
+      "reports/prompt-quality-profile.md",
+      "reports/system-model.json",
+      "reports/system-model.md",
+      "reports/iteration-directions.json",
+      "reports/iteration-directions.md",
+      "reports/skill-overview.json",
+      "reports/skill-overview.html",
+      "reports/review_annotations.json",
+      "reports/review_annotations.md"
+    ]
+  },
+  "eval_plan": {
+    "trigger": [
+      "evals/semantic_config.json",
+      "evals/trigger_cases.json"
+    ],
+    "output": [],
+    "adversarial": [],
+    "baseline": "without_skill"
+  },
+  "risk": {
+    "output_risk": "high",
+    "execution_risk": "medium",
+    "trust_boundary": "team"
+  },
+  "governance": {
+    "owner": "User",
+    "maturity": "production",
+    "review_cadence": "monthly",
+    "review_due": ""
+  },
+  "targets": [
+    "openai",
+    "claude",
+    "generic",
+    "agent-skills-compatible",
+    "vscode"
+  ],
+  "source_files": [
+    "SKILL.md",
+    "manifest.json",
+    "agents/interface.yaml",
+    "reports/intent-context.json",
+    "reports/output-risk-profile.json",
+    "reports/system-model.json"
+  ]
+}
