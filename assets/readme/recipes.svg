@@ -71,7 +71,7 @@
     <rect x="38" y="46" width="54" height="10" rx="5" fill="#D4532A"/>
     <rect x="26" y="64" width="60" height="10" rx="5" fill="#9A948A"/>
     <text x="114" y="45" font-size="22" font-weight="700" fill="#F5F1E8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">多屏时间轴长卷</text>
-    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">写秒数时码，自动算 keyTimes</text>
+    <text x="114" y="75" font-size="18" fill="#9A948A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">写秒数时码，编译 keyTimes</text>
     <text x="20" y="128" font-size="16" fill="#52B788" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">timeline.json → SMIL zine</text>
   </g>
 </svg>
