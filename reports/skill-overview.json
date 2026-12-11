@@ -5,7 +5,7 @@
     "display_name": "WeChat SVG Interactive",
     "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
     "maturity": "production",
-    "updated_at": "2026-12-02",
+    "updated_at": "2026-12-11",
     "core_value": "把一次性经验沉淀为可复用、可评估、可迁移的 Skill 包体。",
     "audience": "Skill 作者、复用团队和后续 reviewer。",
     "deliverables": [
@@ -72,7 +72,7 @@
       "label": "可维护性",
       "score": 100,
       "reasons": [
-        "SKILL.md 约 391 个词/字。",
+        "SKILL.md 约 358 个词/字。",
         "入口文件保持克制，可维护性较好。",
         "references/ 已承载扩展指导。",
         "scripts/ 已承载确定性逻辑。",
@@ -93,7 +93,7 @@
       "label": "上下文成本",
       "score": 42,
       "reasons": [
-        "入口约 391 个词/字，references 约 5958 个词/字。",
+        "入口约 358 个词/字，references 约 6407 个词/字。",
         "分数越高代表上下文成本越低。",
         "上下文成本偏高，建议压缩入口或拆分 references。"
       ]
@@ -195,7 +195,7 @@
     ],
     "gaps": [
       "证据充分需要补强：已生成 12 / 20 类报告证据。",
-      "上下文成本需要补强：入口约 391 个词/字，references 约 5958 个词/字。"
+      "上下文成本需要补强：入口约 358 个词/字，references 约 6407 个词/字。"
     ],
     "recommendations": [
       "先改触发边界，再扩展工作流。",
@@ -260,7 +260,7 @@
         "name": "包体膨胀风险",
         "impact": 2,
         "probability": 1,
-        "signal": "SKILL.md 约 391 个词/字。",
+        "signal": "SKILL.md 约 358 个词/字。",
         "response": "先补证据和边界，再增加包体复杂度。"
       },
       {
@@ -578,10 +578,10 @@
   "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
   "logic_steps": [
     "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-    "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+    "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
     "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
     "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-    "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+    "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
   ],
   "usage_steps": [
     "Use $wechat-svg-interactive to diagnose WeChat articles or briefs (what modules, how many, why), align with verified high-end iSVG brand references first, then build WeChat-whitelist-safe SVG/HTML modules or timeline-compiled zines with validation and 375px preview.",
@@ -1097,6 +1097,6 @@
     ],
     "maturity_tier": "production",
     "skill_archetype": "production",
-    "updated_at": "2026-12-02"
+    "updated_at": "2026-12-11"
   }
 }

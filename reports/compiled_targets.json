@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "ok": true,
-  "generated_at": "2026-12-02",
+  "generated_at": "2026-12-11",
   "skill_dir": "/Users/xx/.gemini/config/skills/wechat-svg-interactive",
   "summary": {
     "target_count": 5,
@@ -37,7 +37,7 @@
       "compiled_contract": {
         "name": "wechat-svg-interactive",
         "title": "WeChat SVG Interactive",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
         "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
         "trigger": {
@@ -68,10 +68,10 @@
         "workflow": {
           "steps": [
             "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
             "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
             "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-            "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+            "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
           ],
           "decision_points": [
             "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -95,6 +95,7 @@
           "references": [
             "references/interaction-recipes.md",
             "references/isvg-case-index.md",
+            "references/live-canvas.md",
             "references/timeline-dsl.md",
             "references/wechat-whitelist.md"
           ],
@@ -104,7 +105,11 @@
             "scripts/timeline_compile.py",
             "scripts/validate_wechat_svg.py"
           ],
-          "assets": [],
+          "assets": [
+            "assets/readme/hero.svg",
+            "assets/readme/recipes.svg",
+            "assets/readme/workflow.svg"
+          ],
           "reports": [
             "reports/intent-context.json",
             "reports/intent-confidence.json",
@@ -127,9 +132,9 @@
             "reports/review_annotations.md"
           ],
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           }
         },
@@ -266,9 +271,9 @@
           "resources": {
             "strategy": "Ship the neutral source tree and expose OpenAI-facing interface metadata as a generated companion file.",
             "counts": {
-              "references": 4,
+              "references": 5,
               "scripts": 4,
-              "assets": 0,
+              "assets": 3,
               "reports": 19
             },
             "generated_files": [
@@ -415,9 +420,9 @@
         "resources": {
           "strategy": "Ship the neutral source tree and expose OpenAI-facing interface metadata as a generated companion file.",
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           },
           "generated_files": [
@@ -517,7 +522,7 @@
       "compiled_contract": {
         "name": "wechat-svg-interactive",
         "title": "WeChat SVG Interactive",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
         "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
         "trigger": {
@@ -548,10 +553,10 @@
         "workflow": {
           "steps": [
             "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
             "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
             "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-            "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+            "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
           ],
           "decision_points": [
             "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -575,6 +580,7 @@
           "references": [
             "references/interaction-recipes.md",
             "references/isvg-case-index.md",
+            "references/live-canvas.md",
             "references/timeline-dsl.md",
             "references/wechat-whitelist.md"
           ],
@@ -584,7 +590,11 @@
             "scripts/timeline_compile.py",
             "scripts/validate_wechat_svg.py"
           ],
-          "assets": [],
+          "assets": [
+            "assets/readme/hero.svg",
+            "assets/readme/recipes.svg",
+            "assets/readme/workflow.svg"
+          ],
           "reports": [
             "reports/intent-context.json",
             "reports/intent-confidence.json",
@@ -607,9 +617,9 @@
             "reports/review_annotations.md"
           ],
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           }
         },
@@ -746,9 +756,9 @@
           "resources": {
             "strategy": "Preserve the source tree directly; write target notes in targets/claude/README.md.",
             "counts": {
-              "references": 4,
+              "references": 5,
               "scripts": 4,
-              "assets": 0,
+              "assets": 3,
               "reports": 19
             },
             "generated_files": [
@@ -895,9 +905,9 @@
         "resources": {
           "strategy": "Preserve the source tree directly; write target notes in targets/claude/README.md.",
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           },
           "generated_files": [
@@ -997,7 +1007,7 @@
       "compiled_contract": {
         "name": "wechat-svg-interactive",
         "title": "WeChat SVG Interactive",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
         "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
         "trigger": {
@@ -1028,10 +1038,10 @@
         "workflow": {
           "steps": [
             "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
             "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
             "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-            "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+            "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
           ],
           "decision_points": [
             "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -1055,6 +1065,7 @@
           "references": [
             "references/interaction-recipes.md",
             "references/isvg-case-index.md",
+            "references/live-canvas.md",
             "references/timeline-dsl.md",
             "references/wechat-whitelist.md"
           ],
@@ -1064,7 +1075,11 @@
             "scripts/timeline_compile.py",
             "scripts/validate_wechat_svg.py"
           ],
-          "assets": [],
+          "assets": [
+            "assets/readme/hero.svg",
+            "assets/readme/recipes.svg",
+            "assets/readme/workflow.svg"
+          ],
           "reports": [
             "reports/intent-context.json",
             "reports/intent-confidence.json",
@@ -1087,9 +1102,9 @@
             "reports/review_annotations.md"
           ],
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           }
         },
@@ -1226,9 +1241,9 @@
           "resources": {
             "strategy": "Preserve references, scripts, assets, evals, reports, and adapter metadata as relative package resources.",
             "counts": {
-              "references": 4,
+              "references": 5,
               "scripts": 4,
-              "assets": 0,
+              "assets": 3,
               "reports": 19
             },
             "generated_files": [
@@ -1368,9 +1383,9 @@
         "resources": {
           "strategy": "Preserve references, scripts, assets, evals, reports, and adapter metadata as relative package resources.",
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           },
           "generated_files": [
@@ -1461,7 +1476,7 @@
       "compiled_contract": {
         "name": "wechat-svg-interactive",
         "title": "WeChat SVG Interactive",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
         "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
         "trigger": {
@@ -1492,10 +1507,10 @@
         "workflow": {
           "steps": [
             "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
             "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
             "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-            "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+            "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
           ],
           "decision_points": [
             "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -1519,6 +1534,7 @@
           "references": [
             "references/interaction-recipes.md",
             "references/isvg-case-index.md",
+            "references/live-canvas.md",
             "references/timeline-dsl.md",
             "references/wechat-whitelist.md"
           ],
@@ -1528,7 +1544,11 @@
             "scripts/timeline_compile.py",
             "scripts/validate_wechat_svg.py"
           ],
-          "assets": [],
+          "assets": [
+            "assets/readme/hero.svg",
+            "assets/readme/recipes.svg",
+            "assets/readme/workflow.svg"
+          ],
           "reports": [
             "reports/intent-context.json",
             "reports/intent-confidence.json",
@@ -1551,9 +1571,9 @@
             "reports/review_annotations.md"
           ],
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           }
         },
@@ -1690,9 +1710,9 @@
           "resources": {
             "strategy": "Keep optional directories as relative resources next to SKILL.md.",
             "counts": {
-              "references": 4,
+              "references": 5,
               "scripts": 4,
-              "assets": 0,
+              "assets": 3,
               "reports": 19
             },
             "generated_files": [
@@ -1832,9 +1852,9 @@
         "resources": {
           "strategy": "Keep optional directories as relative resources next to SKILL.md.",
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           },
           "generated_files": [
@@ -1925,7 +1945,7 @@
       "compiled_contract": {
         "name": "wechat-svg-interactive",
         "title": "WeChat SVG Interactive",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "description": "Plan and build WeChat Official Account SVG/HTML interactive modules and timeline-compiled SVG zines: diagnose articles or briefs to decide what modules, how many, and why; align first with high-end iSVG brand references; output WeChat-whitelist-safe click-expand, bubbling reveal, pathLength callout, swipe gallery, parallax, marquee, and multi-screen zines with 375px preview and compliance checks. Trigger for 微信公众号 SVG 动画、互动排版、iSVG 案例参考、点击展开、滑动视差、长卷动效. Exclude full-article copywriting, static Markdown layout, JS/mini-program games, and paid editor proprietary formats.",
         "job_to_be_done": "Plan and produce WeChat-whitelist-safe interactive SVG/HTML modules and timeline-compiled SVG zines tailored to each article and brief without paid editors",
         "trigger": {
@@ -1956,10 +1976,10 @@
         "workflow": {
           "steps": [
             "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+            "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
             "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
             "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-            "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+            "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
           ],
           "decision_points": [
             "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -1983,6 +2003,7 @@
           "references": [
             "references/interaction-recipes.md",
             "references/isvg-case-index.md",
+            "references/live-canvas.md",
             "references/timeline-dsl.md",
             "references/wechat-whitelist.md"
           ],
@@ -1992,7 +2013,11 @@
             "scripts/timeline_compile.py",
             "scripts/validate_wechat_svg.py"
           ],
-          "assets": [],
+          "assets": [
+            "assets/readme/hero.svg",
+            "assets/readme/recipes.svg",
+            "assets/readme/workflow.svg"
+          ],
           "reports": [
             "reports/intent-context.json",
             "reports/intent-confidence.json",
@@ -2015,9 +2040,9 @@
             "reports/review_annotations.md"
           ],
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           }
         },
@@ -2154,9 +2179,9 @@
           "resources": {
             "strategy": "Install as project or user scoped skill source, preserving relative references and scripts.",
             "counts": {
-              "references": 4,
+              "references": 5,
               "scripts": 4,
-              "assets": 0,
+              "assets": 3,
               "reports": 19
             },
             "generated_files": [
@@ -2300,9 +2325,9 @@
         "resources": {
           "strategy": "Install as project or user scoped skill source, preserving relative references and scripts.",
           "counts": {
-            "references": 4,
+            "references": 5,
             "scripts": 4,
-            "assets": 0,
+            "assets": 3,
             "reports": 19
           },
           "generated_files": [

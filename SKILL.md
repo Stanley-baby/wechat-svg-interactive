@@ -5,24 +5,24 @@ description: "Plan and build WeChat Official Account SVG/HTML interactive module
 
 # WeChat SVG Interactive
 
-Zero-cost, WeChat-whitelist-safe SVG/HTML interactive module and zine builder with high-end iSVG reference alignment.
+Zero-cost, WeChat-whitelist-safe interactive module and zine builder with iSVG reference alignment.
 
 ## Entry Modes
 
-1. **Diagnostic + Reference Alignment (Default)**: never hard-cap module count (no fixed 1–2 limit). Dynamically decide **which modules**, **how many**, and **why each spot needs that module**. Before coding, match real clickable [iSVG Case Index](references/isvg-case-index.md) cases via `python3 scripts/search_isvg.py` (prioritizing iconic, brand-forward accounts like HEYTEA, Apple, LV, Chanel, Tiffany, Nike, GQ; **never fabricate URLs**), state zero-cost fidelity, and confirm with the user. If curated cases are not a close fit, tell the user and ask whether to expand live via `search_isvg.py --live` or `site:isvg.com`.
-2. **Direct Build**: when asked to skip alignment or build one specific module, go straight to authoring, validation, and preview.
+1. **Diagnostic + Reference Alignment (Default)**: never hard-cap module count. Dynamically decide **which modules**, **how many**, and **why**. Match clickable [iSVG Case Index](references/isvg-case-index.md) cases via `python3 scripts/search_isvg.py` (prioritize iconic brands like HEYTEA, Apple, LV, Chanel, Tiffany, Nike, GQ; **never fabricate URLs**), state zero-cost fidelity, and confirm first. If curated cases don't fit well, tell the user and ask to expand via `--live` or `site:isvg.com`.
+2. **Direct Build**: skip alignment when requested and build directly.
 
 ## Workflow
 
 1. **Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.
-2. **Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events="all"` hotspot, `pathLength="100"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.
+2. **Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events="all"` hotspot, `pathLength="100"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.
 3. **Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.
 4. **Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.
-5. **Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy).
+5. **Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available).
 
 ## Output Contract & Boundaries
 
-- Deliver: alignment table (`Position | Module | iSVG Ref | Why | Fidelity`), WeChat-safe source (plus `timeline.json` for zines), `0-error` validator output, preview HTML path, and iOS/Android + Dark Mode reminder.
+- Deliver: alignment table, WeChat-safe source (plus `timeline.json` for zines), `0-error` validator output, preview HTML path, and iOS/Android + Dark Mode check note.
 - Clarify core ambiguity in 1 question/round (max 2); infer styling visibly.
 - Routing evals: `evals/trigger_cases.json`; profiles: `reports/`.
 - Exclusions: no full-article copywriting, static Markdown layout, JS/mini-program games, or paid editor proprietary formats.

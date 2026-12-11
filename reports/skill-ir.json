@@ -31,10 +31,10 @@
   "workflow": {
     "steps": [
       "**Whitelist**: read [WeChat Whitelist](references/wechat-whitelist.md). Forbid `<script>`, `<style>`, `id`, `clipPath`, `mask`, `<filter>`, `xlink:href`, `<mpvoice>`, and `fill-opacity` animation; flag non-`mmbiz.qpic.cn` images.",
-      "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for nested `<g>` bubbling + deepest `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and SVG marquee. Mid/bottom auto-motion uses **4–7s independent loops** or click triggers.",
+      "**Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events=\"all\"` hotspot, `pathLength=\"100\"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.",
       "**Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.",
       "**Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.",
-      "**Preview**: run `python3 scripts/build_preview.py <file> -o <preview.html>` (375px viewport, Dark Mode, replay, rich-text copy)."
+      "**Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available)."
     ],
     "decision_points": [
       "Infer non-core gaps visibly; ask one focused clarification only for an unresolved core job, primary output, or explicit direction conflict.",
@@ -58,6 +58,7 @@
     "references": [
       "references/interaction-recipes.md",
       "references/isvg-case-index.md",
+      "references/live-canvas.md",
       "references/timeline-dsl.md",
       "references/wechat-whitelist.md"
     ],
@@ -67,7 +68,11 @@
       "scripts/timeline_compile.py",
       "scripts/validate_wechat_svg.py"
     ],
-    "assets": [],
+    "assets": [
+      "assets/readme/hero.svg",
+      "assets/readme/recipes.svg",
+      "assets/readme/workflow.svg"
+    ],
     "reports": [
       "reports/intent-context.json",
       "reports/intent-confidence.json",

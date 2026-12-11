@@ -56,47 +56,46 @@ Simplest ultra-reliable WeChat click interaction: place a cover layer above the 
 
 ### Recipe 2: Multi-Layer Onion Bubbling + `pathLength="100"` Callout Line
 Core insight from `svg-bubbling-strategy-SVG` + `wechat-animating`:
-- Hidden elements (`visibility="hidden"`) **cannot** receive clicks.
-- Wrap N staggered elements in **N nested `<g>` layers**, and put one transparent `pointer-events="all"` hotspot `<rect>` in the **deepest** `<g>`.
-- One tap bubbles upward through every parent `<g>`, firing each layer's `begin="click" fill="freeze" restart="never"` with staggered delays (`begin="click"`, `begin="click+0.2s"`, `begin="click+0.45s"`).
-- Every animated stroke line **must** declare `pathLength="100"` paired with `stroke-dasharray="100 100"` and animate `stroke-dashoffset` from `100` to `0`.
+- **Strict Ancestor Chain Rule**: every `begin="click"` `<animate>` / `<animateTransform>` MUST sit directly inside an **ancestor `<g>`** of the deepest clickable `<rect pointer-events="all">`, NEVER inside a sibling `<path>` or sibling `<g>` (siblings do not receive bubbled clicks!).
+- To reveal callout lines: animate `stroke-dashoffset` (`100 -> 0`) directly on an ancestor `<g stroke-dashoffset="100">`; child `<path pathLength="100" stroke-dasharray="100 100">` inherits `stroke-dashoffset` automatically.
+- To reveal callout cards without hiding the clickable hotspot: use the **施加 → 抵消 (Apply → Counter-Offset)** pattern: place cards off-canvas (`transform="translate(0 700)"`), translate the ancestor `<g>` up (`0 -> -700`), and apply the inverse translate (`0 -> 700`) on an inner wrapper holding the hotspot.
 
 ```html
 <section style="margin:16px 0;">
-  <svg viewBox="0 0 750 560" width="100%" style="display:block;">
+  <svg viewBox="0 0 750 560" width="100%" style="display:block;overflow:hidden;">
     <rect x="0" y="0" width="750" height="560" rx="16" fill="#161614"/>
     <image href="https://mmbiz.qpic.cn/REPLACE_PRODUCT_IMG" x="0" y="0" width="750" height="560" preserveAspectRatio="xMidYMid slice"/>
 
-    <!-- Layer 1 (outermost): Callout label fades in at click+0.4s -->
-    <g>
-      <g opacity="0">
-        <rect x="430" y="106" width="276" height="92" rx="12" fill="#161614" opacity="0.88"/>
-        <text x="454" y="146" font-size="24" font-weight="700" fill="#F5F1E8" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">YKK 防水双拉链</text>
-        <text x="454" y="180" font-size="22" fill="#C9C3B8" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">顺滑防泼水 · 5000次开合</text>
-        <animate attributeName="opacity" from="0" to="1" begin="click+0.4s" dur="0.35s" fill="freeze" restart="never"/>
-      </g>
+    <!-- Ancestor Layer 1: Leader line inherits stroke-dashoffset -->
+    <g stroke-dashoffset="100">
+      <animate attributeName="stroke-dashoffset" from="100" to="0" begin="click+0.08s" dur="0.4s" fill="freeze" restart="never"/>
+      <path d="M 320 280 L 385 152 L 430 152" fill="none" stroke="#F5F1E8" stroke-width="3" stroke-linecap="round"
+            pathLength="100" stroke-dasharray="100 100"/>
 
-      <!-- Layer 2: Callout line draws smoothly from click+0.1s -->
+      <!-- Ancestor Layer 2: 施加 (slide card up into viewBox) + 抵消 (keep hotspot still) -->
       <g>
-        <path d="M 320 280 L 385 152 L 430 152" fill="none" stroke="#F5F1E8" stroke-width="3" stroke-linecap="round"
-              pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="100">
-          <animate attributeName="stroke-dashoffset" from="100" to="0" begin="click+0.1s" dur="0.4s" fill="freeze" restart="never"/>
-        </path>
-        <circle cx="320" cy="280" r="8" fill="#E86A33" opacity="0">
-          <animate attributeName="opacity" from="0" to="1" begin="click" dur="0.2s" fill="freeze" restart="never"/>
-        </circle>
+        <animateTransform attributeName="transform" type="translate" from="0 0" to="0 -700" begin="click+0.25s" dur="0.32s" fill="freeze" restart="never"/>
+        <g transform="translate(0 700)">
+          <rect x="430" y="106" width="276" height="92" rx="12" fill="#161614" opacity="0.9"/>
+          <text x="454" y="146" font-size="24" font-weight="700" fill="#F5F1E8" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">YKK 防水双拉链</text>
+          <text x="454" y="180" font-size="22" fill="#C9C3B8" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">顺滑防泼水 · 5000次开合</text>
+        </g>
 
-        <!-- Layer 3 (deepest): Prompt pulse + transparent hotspot -->
-        <g style="cursor:pointer;">
-          <circle cx="320" cy="280" r="18" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.85">
-            <animate attributeName="r" values="12;24;12" dur="2.2s" repeatCount="indefinite"/>
-            <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.2s" repeatCount="indefinite"/>
-          </circle>
-          <rect x="210" y="482" width="330" height="48" rx="24" fill="#161614" opacity="0.78"/>
-          <text x="375" y="514" text-anchor="middle" font-size="22" fill="#FFFFFF" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">点击光点 · 查看结构标注</text>
-          <animate attributeName="opacity" from="1" to="0" begin="click" dur="0.25s" fill="freeze" restart="never"/>
-          <!-- Deepest hotspot ensures click bubbles up through Layers 3 -> 2 -> 1 -->
-          <rect x="0" y="0" width="750" height="560" fill="transparent" pointer-events="all"/>
+        <g>
+          <animateTransform attributeName="transform" type="translate" from="0 0" to="0 700" begin="click+0.25s" dur="0.32s" fill="freeze" restart="never"/>
+          <circle cx="320" cy="280" r="8" fill="#E86A33"/>
+
+          <!-- Deepest Layer 3: Pulse + Prompt (fades out) + Transparent Hit Target -->
+          <g style="cursor:pointer;">
+            <circle cx="320" cy="280" r="18" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.85">
+              <animate attributeName="r" values="12;24;12" dur="2.2s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.2s" repeatCount="indefinite"/>
+            </circle>
+            <rect x="210" y="482" width="330" height="48" rx="24" fill="#161614" opacity="0.78"/>
+            <text x="375" y="514" text-anchor="middle" font-size="22" fill="#FFFFFF" font-family="'PingFang SC','Noto Sans CJK SC',sans-serif">点击光点 · 查看结构标注</text>
+            <animate attributeName="opacity" from="1" to="0" begin="click" dur="0.25s" fill="freeze" restart="never"/>
+            <rect x="0" y="0" width="750" height="560" fill="transparent" pointer-events="all"/>
+          </g>
         </g>
       </g>
     </g>
@@ -123,7 +122,7 @@ Native tactile swipe in both iOS and Android WeChat with zero JS and zero cost.
     <span>左右滑动查看多角度实拍</span>
     <span>← 滑动 →</span>
   </section>
-  <section style="overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px;">
+  <section style="overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;-ms-overflow-style:none;padding-bottom:2px;">
     <section style="display:flex;width:270%;gap:10px;box-sizing:border-box;">
       <section style="flex:1;min-width:0;border-radius:10px;overflow:hidden;background:#F6F4EF;">
         <img src="https://mmbiz.qpic.cn/REPLACE_CARD_1" style="display:block;width:100%;height:auto;" alt="角度一"/>
@@ -191,7 +190,7 @@ Stack a static backdrop using `height: 0; overflow: visible;` beneath a horizont
     </svg>
   </section>
   <!-- Horizontally scrollable foreground layer -->
-  <section style="overflow-x:auto;-webkit-overflow-scrolling:touch;position:relative;">
+  <section style="overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;-ms-overflow-style:none;position:relative;">
     <section style="width:200%;display:block;">
       <svg viewBox="0 0 1500 420" width="100%" style="display:block;">
         <!-- Left panel: title card floating over backdrop -->
