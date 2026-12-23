@@ -10,7 +10,7 @@ Build a zero-dependency WeChat Official Account workbench (`scripts/build_previe
 ```bash
 python3 scripts/build_preview.py variant-a.html variant-b.html \
   -o canvas.html \
-  --title "REALMISSION 琴包交互推文" \
+  --title "产品交互推文" \
   --labels "黑蓝A,黑蓝B"
 ```
 
@@ -33,7 +33,7 @@ Start the local server (stdlib `ThreadingHTTPServer`, bound to `127.0.0.1` only)
 ```bash
 python3 scripts/build_preview.py variant-a.html variant-b.html \
   -o canvas.html \
-  --title "REALMISSION 琴包交互推文" \
+  --title "产品交互推文" \
   --labels "黑蓝A,黑蓝B" \
   --serve --port 4318 --open
 ```
