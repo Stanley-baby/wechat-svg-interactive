@@ -1,13 +1,43 @@
 #!/usr/bin/env python3
-"""Wrap WeChat SVG/HTML payloads into a standalone multi-mode workbench HTML."""
+"""WeChat SVG/HTML free-canvas workbench with local annotations, inline edits, and live AI wake bridge.
+
+Zero third-party dependencies (Python stdlib only).
+
+Modes:
+  1. Standalone HTML (default):
+       python3 build_preview.py a.html b.html -o canvas.html --title "Preview"
+       python3 build_preview.py ./drafts/ -o canvas.html --title "Preview"
+  2. Live collaboration server (hot reload + dir watch + Enter-to-save comments + write-back edits):
+       python3 build_preview.py ./drafts/ -o canvas.html --serve --port 4318 --open
+  3. Wake bridge (block until a pending comment arrives, then print JSON and exit 0):
+       python3 build_preview.py --wait-comment --comments-file .wxsvg_comments.json [--new-only]
+  4. Resolve a comment after editing:
+       python3 build_preview.py --resolve <id> --reply "Done" --comments-file .wxsvg_comments.json
+  5. Read feedback embedded in a returned offline HTML copy (or state JSON):
+       python3 build_preview.py --read-feedback returned-copy.html
+"""
 
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import html
 import json
+import mimetypes
+import os
 import re
+import shutil
+import socket
+import subprocess
 import sys
+import threading
+import time
+import urllib.parse
+import uuid
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -17,576 +47,4637 @@ if str(SCRIPT_DIR) not in sys.path:
 from validate_wechat_svg import validate_file  # noqa: E402
 
 DUR_RE = re.compile(r'\bdur\s*=\s*["\']([0-9]+(?:\.[0-9]+)?)s["\']', re.I)
+DATA_IMG_RE = re.compile(r'''(?:src|href)\s*=\s*["']data:image/''', re.I)
+FEEDBACK_BLOCK_RE = re.compile(
+    r'<script\s+type="application/json"\s+id="wxsvg-feedback-data">(.*?)</script>',
+    re.S | re.I,
+)
+SUPPORTED_EXTS = {".html", ".htm", ".svg"}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", ".wxsvg_assets", ".wxsvg_trash", ".venv", "venv"}
+VALID_DECISIONS = {"", "adopt", "reject", "keep"}
+DEFAULT_COMMENTS_NAME = ".wxsvg_comments.json"
+DEFAULT_STATE_NAME = ".wxsvg_state.json"
+DEFAULT_ASSETS_DIR = ".wxsvg_assets"
+DEFAULT_TRASH_DIR = ".wxsvg_trash"
 
-TEMPLATE = """<!DOCTYPE html>
+HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>{title} — 公众号活画布工作台</title>
+<meta name="wxsvg-canvas" content="1" />
+<title>__TITLE__ — 公众号自由画布工作台</title>
 <style>
-  :root {{
-    --shell-bg: #EFECE6;
-    --bar-bg: #141413;
+  :root {
+    --canvas-bg: #EDE9E1;
+    --canvas-dot: rgba(20, 20, 19, 0.13);
+    --bar-bg: rgba(20, 20, 19, 0.92);
     --bar-fg: #F5F1E8;
-    --panel-bg: rgba(255, 255, 255, 0.08);
+    --bar-border: rgba(255, 255, 255, 0.12);
+    --surface: #FFFFFF;
+    --surface-2: #F7F4EE;
+    --fg: #1E1D1B;
+    --muted: #6F6B64;
     --phone-bg: #FFFFFF;
     --article-fg: #222222;
     --article-muted: #7F7F7F;
-    --border: rgba(0, 0, 0, 0.1);
+    --border: rgba(0, 0, 0, 0.11);
     --accent: #D4532A;
+    --accent-soft: rgba(212, 83, 42, 0.12);
     --ok: #2D8A5E;
     --warn: #B7791F;
     --err: #C53030;
-  }}
-  body.dark {{
-    --shell-bg: #101010;
+    --pin-bg: #D4532A;
+    --pin-draft: #D98A1C;
+    --pin-done: #2D8A5E;
+    --shadow: 0 18px 46px rgba(0, 0, 0, 0.14);
+  }
+  body.dark {
+    --canvas-bg: #111110;
+    --canvas-dot: rgba(255, 255, 255, 0.09);
+    --surface: #1C1B19;
+    --surface-2: #24221F;
+    --fg: #F2EEE6;
+    --muted: #9E988E;
     --phone-bg: #191919;
     --article-fg: #E5E5E5;
     --article-muted: #8E8E93;
     --border: rgba(255, 255, 255, 0.12);
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
+    --shadow: 0 22px 52px rgba(0, 0, 0, 0.52);
+  }
+  * { box-sizing: border-box; }
+  html, body {
     margin: 0;
-    padding: 0 16px 56px;
-    background: var(--shell-bg);
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--canvas-bg);
+    color: var(--fg);
     font-family: 'PingFang SC', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, sans-serif;
-    transition: background 0.2s ease;
-  }}
-  .toolbar {{
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    max-width: 1180px;
-    margin: 0 auto 20px;
-    padding: 12px 16px;
+    user-select: none;
+  }
+
+  /* ---------- Topbar ---------- */
+  .topbar {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    z-index: 60;
     background: var(--bar-bg);
     color: var(--bar-fg);
-    border-radius: 0 0 14px 14px;
+    border: 1px solid var(--bar-border);
+    border-radius: 14px;
+    padding: 8px 12px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
-  }}
-  .bar-row {{
+    gap: 8px;
+  }
+  .bar-row {
     display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
     align-items: center;
     justify-content: space-between;
-  }}
-  .meta {{
-    font-size: 13px;
-    display: flex;
-    align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-  }}
-  .controls {{
+  }
+  .meta {
     display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
     align-items: center;
-  }}
-  .seg {{
+    gap: 8px;
+    font-size: 12.5px;
+    min-width: 0;
+  }
+  .meta strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: clamp(240px, 36vw, 560px);
+  }
+  .mode-pill {
     display: inline-flex;
-    background: var(--panel-bg);
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.12);
+    white-space: nowrap;
+  }
+  .mode-pill .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #888;
+  }
+  .mode-pill.live .dot { background: #3ECF8E; box-shadow: 0 0 8px rgba(62, 207, 142, 0.8); }
+  .mode-pill.offline .dot { background: #D9A05B; }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .seg {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 8px;
     padding: 2px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-  }}
-  .seg button {{
+    gap: 1px;
+  }
+  .seg button {
     border: none;
     background: transparent;
-    padding: 5px 10px;
+    color: rgba(255, 255, 255, 0.82);
+    padding: 4px 9px;
     border-radius: 6px;
-    font-size: 12px;
-  }}
-  .seg button.active {{
-    background: var(--accent);
-    color: #FFFFFF;
-    font-weight: 600;
-  }}
-  button {{
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: var(--panel-bg);
-    color: #FFFFFF;
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-size: 12px;
+    font-size: 11.5px;
     cursor: pointer;
     font-family: inherit;
-  }}
-  button.primary {{
+    white-space: nowrap;
+  }
+  .seg button:hover { color: #FFF; background: rgba(255, 255, 255, 0.08); }
+  .seg button.active {
+    background: var(--accent);
+    color: #FFF;
+    font-weight: 600;
+  }
+  .btn {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.09);
+    color: #FFF;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.15); }
+  .btn.active, .btn.primary {
     background: var(--accent);
     border-color: var(--accent);
     font-weight: 600;
-  }}
-  button:hover {{ opacity: 0.92; }}
-  .scrubber {{
-    display: flex;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--accent);
+    color: #FFF;
+  }
+  .badge.zero { background: rgba(255, 255, 255, 0.18); }
+
+  .scrubber {
+    display: none;
     align-items: center;
     gap: 10px;
-    font-size: 12px;
+    font-size: 11.5px;
     color: #D5CFC4;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
-    padding-top: 8px;
-  }}
-  .scrubber input[type="range"] {{
+    padding-top: 7px;
+  }
+  .scrubber.open { display: flex; }
+  .scrubber input[type="range"] {
     flex: 1;
-    min-width: 140px;
+    min-width: 120px;
     accent-color: var(--accent);
     cursor: pointer;
-  }}
-  .variants-root.comment-picking,
-  .variants-root.comment-picking * {{
-    cursor: crosshair !important;
-  }}
-  .variants-root {{
-    max-width: 1320px;
-    margin: 0 auto;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 24px;
-    align-items: flex-start;
-  }}
-  .variant-col {{
+  }
+
+  /* ---------- Canvas Viewport ---------- */
+  #canvas-viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background-color: var(--canvas-bg);
+    background-image: radial-gradient(var(--canvas-dot) 1.15px, transparent 1.15px);
+    background-size: 24px 24px;
+    background-position: 0 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  #canvas-viewport.panning { cursor: grabbing; }
+  #canvas-viewport.space-ready { cursor: grab; }
+  #canvas-viewport.mode-comment .phone,
+  #canvas-viewport.mode-comment .phone * { cursor: crosshair !important; }
+
+  #canvas-world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  body.is-zooming .topbar,
+  body.is-zooming .zoom-dock,
+  body.is-zooming .hint-pill,
+  body.is-zooming .overlap-banner {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* ---------- Artboard ---------- */
+  .artboard {
+    position: absolute;
+    left: 0;
+    top: 0;
     width: var(--vp-width, 375px);
-    max-width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    transition: width 0.2s ease;
-  }}
-  .variant-bar {{
-    background: #FFFFFF;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    font-size: 12px;
-    color: #222;
-  }}
-  body.dark .variant-bar {{
-    background: #1C1B18;
+    user-select: text;
+    contain: layout style;
+  }
+  .artboard.selected .phone {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .artboard.decision-adopt .phone {
+    outline: 3px solid var(--ok);
+    outline-offset: 2px;
+  }
+  .artboard.decision-keep .phone {
+    outline: 2.5px dashed var(--warn);
+    outline-offset: 2px;
+  }
+  .artboard.decision-reject {
+    opacity: 0.56;
+  }
+  .artboard.decision-reject .phone {
+    outline: 2px solid var(--err);
+    outline-offset: 2px;
+    filter: grayscale(0.45);
+  }
+  .artboard.hidden-by-filter { display: none; }
+  .artboard.dragging { z-index: 40; }
+
+  /* ---------- Lineage Edges Layer ---------- */
+  #lineage-svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .lineage-edge {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    opacity: 0.65;
+  }
+  .lineage-edge.patch {
+    stroke-dasharray: 6 4;
+    stroke: #2B7A78;
+    opacity: 0.78;
+  }
+  .artboard.is-patch {
+    z-index: 5;
+  }
+  .artboard.is-patch .phone {
+    border: 1.5px dashed rgba(43, 122, 120, 0.72);
+    border-radius: 14px;
+  }
+  .patch-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 12px;
+    font-size: 11px;
+    color: var(--article-muted);
+    background: rgba(43, 122, 120, 0.08);
+    border-bottom: 1px dashed rgba(43, 122, 120, 0.28);
+  }
+  .patch-strip strong { color: #2B7A78; font-weight: 700; }
+  body.dark .patch-strip strong { color: #6CE0A9; }
+  .patch-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #1F5E5B;
+    background: rgba(43, 122, 120, 0.14);
+    border: 1px solid rgba(43, 122, 120, 0.35);
+    white-space: nowrap;
+  }
+  body.dark .patch-badge { color: #7DE2C6; background: rgba(125, 226, 198, 0.14); }
+  .ab-btn.apply {
+    color: #1F5E5B;
+    border-color: rgba(43, 122, 120, 0.42);
+    background: rgba(43, 122, 120, 0.09);
+    font-weight: 600;
+  }
+  body.dark .ab-btn.apply { color: #7DE2C6; }
+  .ab-btn.apply.active {
+    background: #2B7A78;
+    border-color: #2B7A78;
+    color: #FFF;
+  }
+  .ab-btn.merge {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #FFF;
+    font-weight: 600;
+  }
+  .ab-btn.disabled-patch {
+    opacity: 0.46;
+    cursor: not-allowed;
+  }
+  .ab-notice.preview {
+    background: rgba(43, 122, 120, 0.12);
+    color: #1B5451;
+    border-color: rgba(43, 122, 120, 0.32);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  body.dark .ab-notice.preview { color: #7DE2C6; }
+  .ab-notice.preview .pv-btns { display: inline-flex; gap: 4px; }
+  .lineage-edge-label {
+    fill: var(--muted);
+    font-size: 10.5px;
+    font-family: inherit;
+    font-weight: 600;
+  }
+
+  /* ---------- Decision Chips & Focus Overlay ---------- */
+  .decision-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .dec-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+  }
+  .dec-btn:hover { color: var(--fg); }
+  .dec-btn.active.adopt { background: var(--ok); border-color: var(--ok); color: #FFF; }
+  .dec-btn.active.keep { background: var(--warn); border-color: var(--warn); color: #FFF; }
+  .dec-btn.active.reject { background: var(--err); border-color: var(--err); color: #FFF; }
+  .ab-group-tag {
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-select-parent {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    border-radius: 6px;
+    font-size: 10.5px;
+    padding: 2px 4px;
+    font-family: inherit;
+    max-width: 176px;
+  }
+
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .filter-bar select {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.1);
+    color: #FFF;
+    border-radius: 7px;
+    padding: 4px 7px;
+    font-size: 11.5px;
+    font-family: inherit;
+  }
+  .filter-bar select option { color: #111; background: #FFF; }
+
+  .focus-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(14, 14, 13, 0.86);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+  }
+  .focus-overlay.open { display: flex; }
+  .focus-head {
+    width: 100%;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     color: #F5F1E8;
-  }}
-  .variant-top {{
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    flex-wrap: wrap;
+  }
+  .focus-head-left, .focus-head-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .focus-body {
+    flex: 1;
+    width: 100%;
+    overflow-y: auto;
+    padding: 20px 14px 42px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .focus-phone-wrap {
+    width: var(--vp-width, 375px);
+    max-width: 100%;
+  }
+
+  .artboard-head {
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+    cursor: grab;
+    user-select: none;
+  }
+  .artboard-head:active { cursor: grabbing; }
+  .ab-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ab-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .drag-grip {
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: -1px;
+  }
+  .ab-size {
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 11px;
+  }
+  .lamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #FFF;
+  }
+  .lamp.ok { background: var(--ok); }
+  .lamp.warn { background: var(--warn); }
+  .lamp.err { background: var(--err); }
+  .ab-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .ab-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 500;
+  }
+  .ab-btn:hover { filter: brightness(0.95); }
+  .ab-btn.copy {
+    background: var(--accent);
+    color: #FFF;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .ab-btn.copy.blocked { background: var(--err); border-color: var(--err); }
+  .ab-btn.save {
+    background: var(--ok);
+    color: #FFF;
+    border-color: var(--ok);
+    font-weight: 600;
+  }
+  .ab-btn.danger {
+    color: var(--err);
+    border-color: rgba(192, 57, 43, 0.35);
+    background: rgba(192, 57, 43, 0.06);
+  }
+  .ab-btn.danger:hover {
+    background: var(--err);
+    border-color: var(--err);
+    color: #FFF;
+    filter: none;
+  }
+  .ab-btn.branch {
+    color: var(--accent);
+    border-color: rgba(201, 100, 66, 0.42);
+    background: rgba(201, 100, 66, 0.08);
+    font-weight: 600;
+  }
+  .ab-btn.branch:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFF;
+    filter: none;
+  }
+  .ab-notice {
+    font-size: 10.5px;
+    line-height: 1.45;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: rgba(183, 121, 31, 0.14);
+    color: #8A5A10;
+    border: 1px solid rgba(183, 121, 31, 0.25);
+  }
+  body.dark .ab-notice { color: #F0C476; }
+  .ab-notice.sync {
+    background: rgba(45, 138, 94, 0.14);
+    color: #1F6845;
+    border-color: rgba(45, 138, 94, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  body.dark .ab-notice.sync { color: #6CE0A9; }
+  details.issues {
+    font-size: 10.5px;
+    line-height: 1.5;
+    background: var(--surface-2);
+    border-radius: 7px;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+  }
+  details.issues summary { cursor: pointer; font-weight: 600; }
+  details.issues ul { margin: 5px 0 0; padding-left: 15px; }
+
+  .phone {
+    position: relative;
+    width: 100%;
+    background: var(--phone-bg);
+    color: var(--article-fg);
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .wechat-head {
+    padding: 16px 16px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .wechat-title {
+    margin: 0 0 5px;
+    font-size: 18px;
+    line-height: 1.38;
+    font-weight: 700;
+  }
+  .wechat-sub {
+    font-size: 11.5px;
+    color: var(--article-muted);
+  }
+  .article-body {
+    padding: 14px;
+    position: relative;
+  }
+  .article-body section::-webkit-scrollbar { display: none; }
+  .prose {
+    margin: 0 0 12px;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--article-fg);
+  }
+  .prose.muted {
+    color: var(--article-muted);
+    font-size: 12.5px;
+  }
+
+  /* Inline edit & image drop highlights */
+  #canvas-viewport.mode-edit .stage-host [data-editable-hover="1"],
+  #canvas-viewport.mode-edit .stage-host img:hover,
+  #canvas-viewport.mode-edit .stage-host image:hover {
+    outline: 1.5px dashed var(--accent) !important;
+    outline-offset: 2px;
+    cursor: text;
+  }
+  #canvas-viewport.mode-edit .stage-host img:hover,
+  #canvas-viewport.mode-edit .stage-host image:hover {
+    cursor: copy;
+  }
+  .drop-target-active {
+    outline: 3px solid var(--accent) !important;
+    outline-offset: 2px;
+  }
+
+  /* Top-level section sort overlay */
+  .sort-block {
+    position: relative;
+    outline: 1.5px dashed rgba(212, 83, 42, 0.55);
+    outline-offset: 2px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+  }
+  .sort-block.drag-over {
+    outline: 2.5px solid var(--accent);
+    background: var(--accent-soft);
+  }
+  .sort-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px;
+    background: rgba(20, 20, 19, 0.88);
+    color: #FFF;
+    font-size: 10.5px;
+    border-radius: 5px 5px 0 0;
+    cursor: grab;
+    user-select: none;
+  }
+  .sort-bar-btns { display: flex; gap: 4px; }
+  .sort-bar button {
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFF;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .sort-bar button:disabled { opacity: 0.35; cursor: default; }
+
+  /* ---------- Annotation Pins ---------- */
+  .phone-wrap {
+    position: relative;
+    width: 100%;
+  }
+  .pin-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 25;
+  }
+  .pin-rail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(100% + 8px);
+    width: 24px;
+    pointer-events: none;
+    z-index: 26;
+    display: none;
+  }
+  body.pins-rail .pin-rail { display: block; }
+  body.pins-hidden .pin-layer > :not(.draft-pin):not(.draft),
+  body.pins-hidden .pin-rail { display: none !important; }
+  body.pins-rail .pin-layer > .pin,
+  body.pins-rail .pin-layer > .pin-cluster { display: none; }
+
+  .pin, .pin-rail-dot, .pin-cluster {
+    position: absolute;
+    border-radius: 999px;
+    background: var(--pin-bg);
+    color: #FFF;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid rgba(255, 255, 255, 0.94);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.24);
+    pointer-events: auto;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    transition: width 0.14s ease, height 0.14s ease, margin 0.14s ease, opacity 0.16s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  .pin {
+    width: 11px;
+    height: 11px;
+    margin-left: -5.5px;
+    margin-top: -5.5px;
+    font-size: 0;
+    opacity: 0.86;
+  }
+  .pin span { display: block; line-height: 1; }
+  body.pins-show-num .pin,
+  .pin:hover,
+  .pin.active,
+  .pin.is-hover,
+  .pin.pulse {
+    width: 20px;
+    height: 20px;
+    margin-left: -10px;
+    margin-top: -10px;
+    font-size: 10px;
+    opacity: 1;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    z-index: 32;
+  }
+  .pin-cluster {
+    width: 21px;
+    height: 21px;
+    margin-left: -10.5px;
+    margin-top: -10.5px;
+    font-size: 10px;
+    box-shadow: 0 0 0 3px rgba(212, 83, 42, 0.2), 0 2px 8px rgba(0, 0, 0, 0.26);
+    z-index: 28;
+  }
+  .pin-cluster.queued { box-shadow: 0 0 0 3px rgba(217, 138, 28, 0.24), 0 2px 8px rgba(0, 0, 0, 0.24); }
+  .pin-cluster.resolved { box-shadow: 0 0 0 3px rgba(45, 138, 94, 0.22), 0 2px 8px rgba(0, 0, 0, 0.2); }
+  .pin-cluster:hover, .pin-cluster.is-hover, .pin-cluster.pulse { transform: scale(1.14); z-index: 34; }
+  .pin-rail-dot {
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    margin-top: -10px;
+    font-size: 10px;
+    opacity: 0.92;
+  }
+  .pin-rail-dot:hover, .pin-rail-dot.is-hover, .pin-rail-dot.pulse {
+    transform: scale(1.14);
+    opacity: 1;
+    z-index: 34;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+  .pin-rail-anchor {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 999px;
+    background: var(--pin-bg);
+    border: 1.5px solid #FFF;
+    box-shadow: 0 0 0 2px rgba(212, 83, 42, 0.28);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+    z-index: 24;
+  }
+  .pin-rail-anchor.queued { background: var(--pin-draft); box-shadow: 0 0 0 2px rgba(217, 138, 28, 0.32); }
+  .pin-rail-anchor.resolved { background: var(--pin-done); box-shadow: 0 0 0 2px rgba(45, 138, 94, 0.28); }
+  .pin-rail-anchor.is-hover, .pin-rail-anchor.pulse { opacity: 1; }
+  .pin-rail-line {
+    position: absolute;
+    height: 0;
+    border-top: 1px dashed var(--pin-bg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+    z-index: 23;
+  }
+  .pin-rail-line.queued { border-top-color: var(--pin-draft); }
+  .pin-rail-line.resolved { border-top-color: var(--pin-done); }
+  .pin-rail-line.is-hover, .pin-rail-line.pulse { opacity: 0.72; }
+  .pin.queued, .pin-cluster.queued, .pin-rail-dot.queued { background: var(--pin-draft); }
+  .pin.resolved, .pin-cluster.resolved, .pin-rail-dot.resolved { background: var(--pin-done); }
+  .pin.resolved { opacity: 0.68; }
+  @keyframes pinPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(212, 83, 42, 0.7); }
+    50% { box-shadow: 0 0 0 10px rgba(212, 83, 42, 0); }
+  }
+  .pin.pulse, .pin-cluster.pulse, .pin-rail-dot.pulse { animation: pinPulse 0.75s ease 3; }
+  .draft-pin {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border-radius: 999px;
+    background: var(--pin-bg);
+    border: 2px solid #FFF;
+    box-shadow: 0 2px 10px rgba(212, 83, 42, 0.55);
+    pointer-events: none;
+    z-index: 26;
+    animation: pinPulse 1.1s ease infinite;
+  }
+  .pin-region {
+    position: absolute;
+    border: 1.5px dashed var(--pin-bg);
+    background: rgba(212, 83, 42, 0.09);
+    border-radius: 4px;
+    pointer-events: none;
+    box-sizing: border-box;
+    z-index: 10;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+  .pin-region.is-hover,
+  .pin-region.pulse,
+  .pin-region.temp-reveal {
+    opacity: 1;
+  }
+  .pin-region.draft {
+    opacity: 1;
+    background: rgba(212, 83, 42, 0.14);
+    border-style: solid;
+    z-index: 24;
+  }
+  .pin-region.queued {
+    border-color: var(--pin-draft);
+    background: rgba(217, 138, 28, 0.10);
+  }
+  .pin-region.resolved {
+    border-color: var(--pin-done);
+    background: rgba(45, 138, 94, 0.08);
+  }
+  @keyframes regionPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(212, 83, 42, 0.45); }
+    50% { box-shadow: 0 0 0 5px rgba(212, 83, 42, 0); }
+  }
+  .pin-region.pulse { animation: regionPulse 0.7s ease 3; }
+  .pin-cluster-menu {
+    position: fixed;
+    display: none;
+    min-width: 196px;
+    max-width: 260px;
+    max-height: 240px;
+    overflow-y: auto;
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+    padding: 5px;
+    z-index: 92;
+  }
+  .pin-cluster-menu.open { display: flex; flex-direction: column; gap: 3px; }
+  .pcm-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 6px 7px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .pcm-item:hover { background: var(--surface-2); }
+  .pcm-dot {
+    min-width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--pin-bg);
+    color: #FFF;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .pcm-dot.queued { background: var(--pin-draft); }
+  .pcm-dot.resolved { background: var(--pin-done); }
+  .pcm-text {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pcm-state { font-size: 10px; color: var(--muted); flex-shrink: 0; }
+  .btn.pins-off { color: var(--muted); text-decoration: line-through; }
+  .comment-hover-box {
+    position: fixed;
+    pointer-events: none;
+    z-index: 38;
+    border: 1.5px dashed var(--accent);
+    background: rgba(212, 83, 42, 0.08);
+    border-radius: 4px;
+    box-sizing: border-box;
+  }
+  .comment-hover-box.is-region {
+    border-style: solid;
+    border-width: 2px;
+    background: rgba(212, 83, 42, 0.12);
+  }
+  .comment-hover-label {
+    position: fixed;
+    pointer-events: none;
+    z-index: 39;
+    background: rgba(20, 20, 19, 0.92);
+    color: #F6F3EC;
+    font-size: 11px;
+    line-height: 1.35;
+    padding: 4px 8px;
+    border-radius: 6px;
+    max-width: min(360px, calc(100vw - 24px));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+
+  /* ---------- Right Drawer (Comments) ---------- */
+  .drawer {
+    position: fixed;
+    top: var(--topbar-bottom, 68px);
+    right: 12px;
+    bottom: 66px;
+    width: 320px;
+    max-width: calc(100vw - 24px);
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+    z-index: 55;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateX(350px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s ease, opacity 0.18s ease;
+    user-select: text;
+  }
+  .drawer.open { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .drawer-head {
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  }
+  .drawer-head h2 { margin: 0; font-size: 13px; }
+  .drawer-tools {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 6px;
     flex-wrap: wrap;
-  }}
-  .variant-title {{
-    font-weight: 700;
-    font-size: 13px;
-  }}
-  .lamp {{
+    background: var(--surface-2);
+  }
+  .drawer-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .c-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+    background: var(--surface);
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .c-card:hover { border-color: var(--accent); }
+  .c-card.queued { border-color: rgba(217, 138, 28, 0.48); }
+  .c-card.resolved { opacity: 0.7; }
+  .c-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .c-meta > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-num {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
     border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #FFFFFF;
-  }}
-  .lamp.ok {{ background: var(--ok); }}
-  .lamp.warn {{ background: var(--warn); }}
-  .lamp.err {{ background: var(--err); }}
-  .variant-actions {{
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
-  }}
-  .variant-actions button {{
-    color: #FFFFFF;
-    background: #2D2B28;
-    border-color: transparent;
-  }}
-  .variant-actions button.copy-btn {{
-    background: var(--accent);
-  }}
-  .variant-actions button.copy-btn.blocked {{
-    background: var(--err);
-  }}
-  details.issues {{
-    font-size: 11px;
-    line-height: 1.55;
-    background: rgba(0, 0, 0, 0.04);
-    border-radius: 8px;
-    padding: 6px 10px;
-  }}
-  body.dark details.issues {{
-    background: rgba(255, 255, 255, 0.06);
-  }}
-  details.issues summary {{
-    cursor: pointer;
-    font-weight: 600;
-  }}
-  details.issues ul {{
-    margin: 6px 0 0;
-    padding-left: 16px;
-  }}
-  .phone {{
-    width: 100%;
-    background: var(--phone-bg);
-    color: var(--article-fg);
-    border-radius: 20px;
-    border: 1px solid var(--border);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-    transition: background 0.2s ease, color 0.2s ease;
-  }}
-  .wechat-head {{
-    padding: 18px 18px 12px;
-    border-bottom: 1px solid var(--border);
-  }}
-  .wechat-title {{
-    margin: 0 0 6px;
-    font-size: 19px;
-    line-height: 1.4;
+    background: var(--pin-bg);
+    color: #FFF;
     font-weight: 700;
-  }}
-  .wechat-sub {{
+    font-size: 10px;
+    padding: 0 4px;
+  }
+  .c-card.queued .c-num { background: var(--pin-draft); }
+  .c-card.resolved .c-num { background: var(--pin-done); }
+  .c-status { font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+  .c-status.queued { color: var(--pin-draft); }
+  .c-status.sent { color: var(--pin-bg); }
+  .c-status.resolved { color: var(--pin-done); }
+  .ab-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .cp-send-now {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--fg);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .cp-send-now input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .cp-hint-row { font-size: 10px; color: var(--muted); margin-top: -2px; }
+  .c-text { white-space: pre-wrap; line-height: 1.5; }
+  .c-target {
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-reply {
+    font-size: 11px;
+    color: var(--ok);
+    background: rgba(45, 138, 94, 0.09);
+    border-left: 2px solid var(--ok);
+    padding: 4px 7px;
+    border-radius: 0 5px 5px 0;
+  }
+  .c-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .c-empty {
+    text-align: center;
+    color: var(--muted);
     font-size: 12px;
-    color: var(--article-muted);
-  }}
-  .article-body {{
-    padding: 16px;
-  }}
-  .article-body section::-webkit-scrollbar {{
-    display: none;
-  }}
-  ::-webkit-scrollbar {{
-    width: 6px;
-    height: 6px;
-  }}
-  ::-webkit-scrollbar-track {{
-    background: transparent;
-  }}
-  ::-webkit-scrollbar-thumb {{
-    background: rgba(128, 128, 128, 0.28);
-    border-radius: 999px;
-  }}
-  .prose {{
-    margin: 0 0 14px;
-    font-size: 15px;
-    line-height: 1.75;
-    color: var(--article-fg);
-  }}
-  .prose.muted {{
-    color: var(--article-muted);
-    font-size: 13px;
-  }}
-  .checklist {{
-    max-width: 780px;
-    margin: 22px auto 0;
-    padding: 12px 16px;
-    background: rgba(28, 27, 24, 0.06);
-    border-radius: 12px;
-    font-size: 12px;
-    line-height: 1.7;
-    color: #555;
-  }}
-  body.dark .checklist {{
-    background: rgba(255, 255, 255, 0.06);
-    color: #AAA;
-  }}
-  #toast {{
+    padding: 28px 12px;
+    line-height: 1.6;
+  }
+
+  /* ---------- Bottom Zoom Dock ---------- */
+  .zoom-dock {
     position: fixed;
-    bottom: 24px;
+    right: 14px;
+    bottom: 14px;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bar-bg);
+    color: var(--bar-fg);
+    border: 1px solid var(--bar-border);
+    border-radius: 11px;
+    padding: 5px 7px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  }
+  .zoom-dock button {
+    border: none;
+    background: transparent;
+    color: #FFF;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    min-width: 28px;
+  }
+  .zoom-dock button:hover { background: rgba(255, 255, 255, 0.14); }
+  .zoom-dock button.active {
+    background: var(--accent);
+    color: #FFF;
+  }
+  .zoom-dock button.active:hover { background: var(--accent); filter: brightness(1.08); }
+  .overlap-banner {
+    position: fixed;
+    left: 50%;
+    top: var(--topbar-bottom, 64px);
+    transform: translateX(-50%);
+    z-index: 48;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid rgba(196, 127, 23, 0.55);
+    background: rgba(34, 29, 21, 0.92);
+    color: #F6DFB1;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+  }
+  .overlap-banner.show { display: inline-flex; }
+  .overlap-banner:hover { background: rgba(48, 40, 27, 0.96); }
+  .zoom-readout {
+    min-width: 46px;
+    text-align: center;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: #E6E0D5;
+  }
+
+  .hint-pill {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 45;
+    background: rgba(20, 20, 19, 0.78);
+    color: #E8E3D9;
+    font-size: 11px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+    max-width: calc(100vw - 260px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- Popover Modal (Composer / Text Editor) ---------- */
+  .popover {
+    position: fixed;
+    z-index: 80;
+    width: 320px;
+    max-width: calc(100vw - 24px);
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28);
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    user-select: text;
+  }
+  .popover.open { display: flex; }
+  .popover-title {
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .popover-title > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .popover-title button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .popover-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .popover textarea {
+    width: 100%;
+    min-height: 76px;
+    resize: vertical;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    padding: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    outline: none;
+  }
+  .popover textarea:focus { border-color: var(--accent); }
+  .popover-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .popover-foot .btns { display: flex; gap: 6px; }
+  .cp-mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cp-seg {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .cp-seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .cp-seg-btn:hover { color: var(--fg); }
+  .cp-seg-btn.active {
+    background: var(--surface);
+    color: var(--fg);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+  .cp-seg-btn[data-mode="branch"].active {
+    background: var(--accent);
+    color: #FFF;
+  }
+  .c-mode-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent);
+    background: rgba(201, 100, 66, 0.14);
+    border: 1px solid rgba(201, 100, 66, 0.35);
+    margin-left: 4px;
+  }
+
+  #toast {
+    position: fixed;
+    top: calc(var(--topbar-bottom, 68px) + 8px);
     left: 50%;
     transform: translateX(-50%);
     background: #141413;
     color: #FFF;
-    padding: 10px 18px;
+    padding: 9px 16px;
     border-radius: 999px;
-    font-size: 13px;
+    font-size: 12.5px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s ease;
-    z-index: 50;
-  }}
-  #toast.show {{ opacity: 1; }}
+    z-index: 95;
+    max-width: 90vw;
+    text-align: center;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  }
+  #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-  <div class="toolbar">
+  <header class="topbar" id="topbar">
     <div class="bar-row">
       <div class="meta">
-        <strong>{title}</strong>
-        <span style="opacity:0.75;">· 共 {variant_count} 个方案 · 支持文本 / 图文 / 纯图 / SVG</span>
+        <strong title="__TITLE__">__TITLE__</strong>
+        <span id="mode-pill" class="mode-pill offline"><span class="dot"></span><span id="mode-pill-text">离线单文件</span></span>
       </div>
       <div class="controls">
-        <div class="seg" role="group" aria-label="视口宽度切换">
-          <button type="button" data-vp="375" onclick="setViewport(375)">375px 小屏</button>
-          <button type="button" data-vp="393" onclick="setViewport(393)">393px 主流</button>
-          <button type="button" data-vp="677" onclick="setViewport(677)">677px PC</button>
+        <div class="seg" role="group" aria-label="视口宽度">
+          <button type="button" data-vp="375" onclick="setViewport(375)">375</button>
+          <button type="button" data-vp="393" onclick="setViewport(393)">393</button>
+          <button type="button" data-vp="677" onclick="setViewport(677)">677</button>
         </div>
-        <button type="button" id="comment-btn" style="display:none;" onclick="toggleCommentMode()">钉评论</button>
-        <button type="button" onclick="replayAll()">全部重播</button>
-        <button type="button" id="dark-btn" onclick="toggleDark()">深色模式</button>
+        <div class="seg" role="group" aria-label="工具模式">
+          <button type="button" data-tool="browse" onclick="setTool('browse')" title="浏览与点击交互 (V)">浏览</button>
+          <button type="button" data-tool="edit" onclick="setTool('edit')" title="双击改字 / 拖图换图 (E)">改字换图</button>
+          <button type="button" data-tool="sort" onclick="setTool('sort')" title="顶层模块上下排序 (S)">排序</button>
+          <button type="button" data-tool="comment" onclick="setTool('comment')" title="点击画板钉批注 (C)">钉批注</button>
+        </div>
+        <button type="button" class="btn" id="drawer-btn" onclick="toggleDrawer()">批注 <span class="badge zero" id="pending-badge">0</span></button>
+        <button type="button" class="btn" id="pins-vis-btn" onclick="togglePinsVisible()" title="显示或隐藏画板上的图钉 (H)">隐钉</button>
+        <button type="button" class="btn" id="trash-btn" onclick="toggleTrashDrawer()" title="回收站与批量清理">回收站 <span class="badge zero" id="trash-badge">0</span></button>
+        <div class="filter-bar">
+          <select id="filter-decision" onchange="applyFilters()" aria-label="按决策筛选">
+            <option value="">全部状态</option>
+            <option value="hide_reject">隐藏已弃用</option>
+            <option value="adopt">已采纳</option>
+            <option value="keep">保留</option>
+            <option value="reject">已弃用</option>
+            <option value="undecided">未决定</option>
+          </select>
+          <select id="filter-group" onchange="applyFilters()" aria-label="按目录筛选" style="display:none;">
+            <option value="">全部目录</option>
+          </select>
+        </div>
+        <button type="button" class="btn" onclick="saveFeedbackCopy()" title="导出包含最新批注、采纳状态与血缘连线的独立 HTML 副本">保存副本</button>
+        <button type="button" class="btn" onclick="toggleScrubber()">时间轴</button>
+        <button type="button" class="btn" onclick="replayAll()">重播</button>
+        <button type="button" class="btn" id="dark-btn" onclick="toggleDark()">深色</button>
       </div>
     </div>
-    <div class="scrubber">
-      <button type="button" id="play-btn" onclick="togglePlay()">暂停时间轴</button>
-      <label for="time-range">SMIL 时间轴</label>
-      <input id="time-range" type="range" min="0" max="{max_dur}" step="0.1" value="0" oninput="scrubTime(this.value)" />
-      <span id="time-readout" style="min-width:68px;text-align:right;font-variant-numeric:tabular-nums;">0.0s / {max_dur}s</span>
+    <div class="scrubber" id="scrubber-row">
+      <button type="button" class="btn" id="play-btn" onclick="togglePlay()">暂停</button>
+      <label for="time-range">SMIL</label>
+      <input id="time-range" type="range" min="0" max="__MAX_DUR__" step="0.1" value="0" oninput="scrubTime(this.value)" />
+      <span id="time-readout" style="min-width:74px;text-align:right;font-variant-numeric:tabular-nums;">0.0s / __MAX_DUR__s</span>
+    </div>
+  </header>
+
+  <div id="canvas-viewport">
+    <div id="canvas-world"></div>
+  </div>
+
+  <!-- Focus ("逐张看") Overlay -->
+  <div class="focus-overlay" id="focus-overlay" aria-label="逐张专注预览">
+    <div class="focus-head">
+      <div class="focus-head-left">
+        <button type="button" class="btn" onclick="stepFocus(-1)">← 上一张</button>
+        <strong id="focus-title">主方案</strong>
+        <span id="focus-counter" style="font-size:11.5px;color:#B9B2A6;">1 / 1</span>
+        <button type="button" class="btn" onclick="stepFocus(1)">下一张 →</button>
+      </div>
+      <div class="focus-head-right" id="focus-decisions"></div>
+      <div class="focus-head-right">
+        <button type="button" class="btn" onclick="replayFocus()">重播</button>
+        <button type="button" class="btn" onclick="copyVariant(focusIdx)">复制富文本</button>
+        <button type="button" class="btn primary" onclick="closeFocusOverlay()">退出 (Esc)</button>
+      </div>
+    </div>
+    <div class="focus-body">
+      <div class="focus-phone-wrap">
+        <main class="phone" id="focus-phone">
+          <header class="wechat-head">
+            <h1 class="wechat-title" id="focus-article-title">__TITLE__</h1>
+            <div class="wechat-sub" id="focus-article-sub"></div>
+          </header>
+          <article class="article-body">
+            <div id="focus-stage" class="stage-host"></div>
+          </article>
+        </main>
+      </div>
     </div>
   </div>
 
-  <main id="variants-root" class="variants-root"></main>
+  <aside class="drawer" id="comment-drawer" aria-label="画布批注列表">
+    <div class="drawer-head">
+      <h2>画布批注</h2>
+      <button type="button" class="ab-btn" onclick="toggleDrawer(false)">收起</button>
+    </div>
+    <div class="drawer-tools">
+      <button type="button" class="ab-btn copy" id="send-batch-btn" onclick="sendQueuedComments()" disabled>发给 AI (0)</button>
+      <button type="button" class="ab-btn" onclick="copyCommentsMarkdown()">复制 Markdown</button>
+      <button type="button" class="ab-btn" onclick="exportCommentsJson()">导出 JSON</button>
+      <button type="button" class="ab-btn" onclick="triggerImportComments()">导入</button>
+      <button type="button" class="ab-btn" id="filter-btn" onclick="toggleCommentFilter()">只看待处理</button>
+      <button type="button" class="ab-btn" id="pin-resolved-btn" onclick="toggleShowResolvedPins()" title="画板上是否显示绿色已完成图钉">已完成钉: 隐</button>
+      <button type="button" class="ab-btn" id="pin-layout-btn" onclick="togglePinLayout()" title="切换原位圆点/聚合 或 右侧轨道（不遮挡正文）">位置: 原位</button>
+      <button type="button" class="ab-btn danger" id="clean-resolved-btn" onclick="clearResolvedComments()" disabled>清理已完成 (0)</button>
+      <input type="file" id="import-comments-input" accept="application/json,.json" style="display:none;" onchange="handleImportComments(event)" />
+    </div>
+    <div class="drawer-list" id="comment-list"></div>
+  </aside>
 
-  <section class="checklist">
-    <strong>微信真机发布前 3 项确认：</strong><br />
-    1. 点击方案卡片上的「复制为公众号富文本」（仅复制纯净白名单源码，绝不带入画布外壳与脚本）；<br />
-    2. 粘贴进公众号草稿箱后，务必用 <strong>iOS + Android 真机微信</strong> 预览点按与横滑效果（电脑版微信对部分 SMIL 点击支持不完整）；<br />
-    3. 切换「深色模式」，并确认所有非 <code>mmbiz.qpic.cn</code> 图片已上传公众号素材库替换。
-  </section>
+  <aside class="drawer" id="trash-drawer" aria-label="回收站">
+    <div class="drawer-head">
+      <h2 id="trash-drawer-title">回收站</h2>
+      <button type="button" class="ab-btn" onclick="toggleTrashDrawer(false)">收起</button>
+    </div>
+    <div class="drawer-tools">
+      <button type="button" class="ab-btn" id="clean-rejected-btn" onclick="cleanRejectedVariants()">清理已弃用 (0)</button>
+      <button type="button" class="ab-btn danger" id="empty-trash-btn" onclick="emptyTrash()">清空回收站</button>
+    </div>
+    <div class="drawer-list" id="trash-list"></div>
+  </aside>
+
+  <div class="pin-cluster-menu" id="pin-cluster-menu" role="menu" aria-label="聚合批注列表"></div>
+
+  <div class="hint-pill" id="hint-pill">拖曳空白处平移 · 滚轮缩放 · 拖画板标题栏摆位 · 按 C 钉批注</div>
+
+  <button type="button" class="overlap-banner" id="overlap-banner" onclick="autoArrange(true)">发现画板重叠 · 一键齐排</button>
+
+  <div class="zoom-dock">
+    <button type="button" onclick="zoomBy(0.85)" title="缩小">-</button>
+    <span class="zoom-readout" id="zoom-readout">100%</span>
+    <button type="button" onclick="zoomBy(1.18)" title="放大">+</button>
+    <button type="button" onclick="fitAll()" title="适应全部画板">适应</button>
+    <button type="button" onclick="autoArrange(true)" title="自动齐排画板">齐排</button>
+    <button type="button" id="avoid-overlap-btn" onclick="toggleAvoidOverlap()" title="自动防重叠开关（开：启动/拖放/切宽度自动避让或齐排；关：允许自由叠放并仅提示）">防重叠</button>
+  </div>
+
+  <!-- Comment Composer Popover -->
+  <div class="popover" id="comment-popover">
+    <div class="popover-title">
+      <span id="cp-title">新增批注</span>
+      <button type="button" class="ab-btn" onclick="closeCommentPopover()">取消</button>
+    </div>
+    <div class="popover-sub" id="cp-target"></div>
+    <div class="cp-mode-row" id="cp-mode-row">
+      <div class="cp-seg" role="group" aria-label="处理方式">
+        <button type="button" class="cp-seg-btn active" data-mode="edit" aria-pressed="true" onclick="setCommentMode('edit')">原地改</button>
+        <button type="button" class="cp-seg-btn" data-mode="branch" aria-pressed="false" onclick="setCommentMode('branch')">衍生对比</button>
+      </div>
+      <div class="cp-seg cp-scope-seg" id="cp-scope-seg" role="group" aria-label="衍生范围" style="display:none;">
+        <button type="button" class="cp-seg-btn active" data-scope="patch" aria-pressed="true" onclick="setBranchScope('patch')">局部</button>
+        <button type="button" class="cp-seg-btn" data-scope="full" aria-pressed="false" onclick="setBranchScope('full')">整版</button>
+      </div>
+      <div class="cp-seg cp-count-seg" id="cp-count-seg" role="group" aria-label="衍生数量" style="display:none;">
+        <button type="button" class="cp-seg-btn" data-count="2" aria-pressed="false" onclick="setBranchCount(2)">2 版</button>
+        <button type="button" class="cp-seg-btn active" data-count="3" aria-pressed="true" onclick="setBranchCount(3)">3 版</button>
+      </div>
+    </div>
+    <textarea id="cp-input" placeholder="输入修改意见，Enter 直接提交（Shift+Enter 换行）"></textarea>
+    <div class="cp-hint-row" id="cp-hint">Enter 暂存，攒完在抽屉点「发给 AI」</div>
+    <div class="popover-foot">
+      <label class="cp-send-now" id="cp-send-now-wrap"><input type="checkbox" id="cp-send-now" onchange="setSendNowPref(this.checked)" />立即发给 AI</label>
+      <div class="btns">
+        <button type="button" class="ab-btn copy" id="cp-submit" onclick="submitComment()">暂存批注</button>
+      </div>
+    </div>
+  </div>
+  <div class="comment-hover-box" id="comment-hover-box" style="display:none;"></div>
+  <div class="comment-hover-label" id="comment-hover-label" style="display:none;"></div>
+
+  <!-- Inline Text Editor Popover -->
+  <div class="popover" id="text-popover">
+    <div class="popover-title">
+      <span>编辑文字</span>
+      <button type="button" class="ab-btn" onclick="closeTextPopover()">取消</button>
+    </div>
+    <div class="popover-sub" id="tp-target"></div>
+    <textarea id="tp-input" placeholder="修改文本内容，Enter 应用（Shift+Enter 换行）"></textarea>
+    <div class="popover-foot">
+      <span>保留样式与 SVG 属性</span>
+      <div class="btns">
+        <button type="button" class="ab-btn copy" onclick="applyTextEdit()">应用</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast"></div>
 
+  <script type="application/json" id="wxsvg-feedback-data">__FEEDBACK_JSON__</script>
   <script>
-    const VARIANTS = {variants_json};
-    const FULL_ARTICLE = {full_article_json};
-    const MAX_DUR = {max_dur};
-    const PREFS_KEY = 'wxsvg_preview_prefs';
+    const INITIAL_VARIANTS = __VARIANTS_JSON__;
+    const FULL_ARTICLE = __FULL_ARTICLE_JSON__;
+    let MAX_DUR = __MAX_DUR__;
+    const TITLE = __TITLE_JSON__;
+    const WORKSPACE_KEY = __WORKSPACE_KEY_JSON__;
+    const SERVER_CFG = __SERVER_CFG_JSON__;
+
+    const PREFS_KEY = 'wxsvg_canvas_prefs_' + WORKSPACE_KEY;
+    const COMMENTS_KEY = 'wxsvg_canvas_comments_' + WORKSPACE_KEY;
+    const LAYOUT_KEY = 'wxsvg_canvas_layout_' + WORKSPACE_KEY;
+    const META_KEY = 'wxsvg_canvas_meta_' + WORKSPACE_KEY;
+    const HIDDEN_KEY = 'wxsvg_canvas_hidden_' + WORKSPACE_KEY;
+
+    function readEmbeddedFeedback() {
+      const el = document.getElementById('wxsvg-feedback-data');
+      if (!el) return { comments: [], meta: {}, revision: 0 };
+      try {
+        const parsed = JSON.parse(el.textContent || '{}');
+        return {
+          comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+          meta: (parsed.meta && typeof parsed.meta === 'object') ? parsed.meta : {},
+          revision: Number(parsed.revision || 0)
+        };
+      } catch (e) {
+        return { comments: [], meta: {}, revision: 0 };
+      }
+    }
+    const EMBEDDED_FB = readEmbeddedFeedback();
+
+    let variants = INITIAL_VARIANTS.map((v, i) => ({
+      ...v,
+      idx: i,
+      key: v.key || v.file,
+      group: v.group || '',
+      sha: v.sha || '',
+      origSnippet: v.snippet,
+      dirty: false,
+      editCount: 0,
+      pendingServerSnippet: null,
+      localDataImages: countDataImages(v.snippet)
+    }));
+
+    let comments = [];
+    let variantMeta = {}; // fileKey -> { decision, parent, group, note, pos }
+    let stateRevision = Number(SERVER_CFG.revision || EMBEDDED_FB.revision || 0);
+    let focusIdx = -1;
+    let onlyPending = false;
+    let pinsVisible = true;
+    let showResolvedPins = false;
+    let pinLayout = 'dots'; // dots | rail
+    let tempRevealId = '';
+    let _tempRevealTimer = 0;
+    let toolMode = 'browse'; // browse | edit | sort | comment
+    let drawerOpen = false;
+    let trashDrawerOpen = false;
+    let trashItems = [];
+    let hiddenKeys = [];
     let isPlaying = true;
-    let commentsApi = null;
-    let commentMode = false;
+    let spaceDown = false;
+    let currentVp = 375;
+    let autoAvoidOverlap = true;
+    let serverVersion = SERVER_CFG.version || '';
+    let selectedVariantIdx = 0;
 
-    function toggleCommentMode() {{
-      if (!commentsApi) {{
-        showToast('当前离线预览模式不支持页面钉评论');
-        return;
-      }}
-      commentMode = !commentMode;
-      const btn = document.getElementById('comment-btn');
-      const root = document.getElementById('variants-root');
-      if (btn) {{
-        btn.classList.toggle('primary', commentMode);
-        btn.textContent = commentMode ? '点击画布选点…(取消)' : '钉评论';
-      }}
-      if (root) root.classList.toggle('comment-picking', commentMode);
-      if (commentMode) {{
-        showToast('评论模式已开启：点击画布任意位置即可钉评论并发送给 Agent');
-      }}
-    }}
+    // Camera state
+    let cam = { x: 48, y: 92, scale: 1 };
+    let artboardPos = {}; // idx -> { x, y }
+    let pendingPinDraft = null;
+    let textEditDraft = null;
+    let hoverLayers = [];
+    let hoverLayerIdx = 0;
+    let hoverPhone = null;
+    let hoverPt = { x: 0, y: 0 };
+    let boxDrag = null;
+    let suppressNextCommentClick = false;
+    let activePatchPreviews = {}; // parentKey -> { patchKey, patchLabel, targetIndex }
 
-    document.addEventListener('click', async function (e) {{
-      if (!commentMode || !commentsApi) return;
-      const root = document.getElementById('variants-root');
-      if (!root || !root.contains(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const targetEl = e.target;
-      commentMode = false;
-      const btn = document.getElementById('comment-btn');
-      if (btn) {{
-        btn.classList.remove('primary');
-        btn.textContent = '钉评论';
-      }}
-      root.classList.remove('comment-picking');
-      try {{
-        await commentsApi.openComposer({{ element: targetEl }});
-      }} catch (err) {{
-        try {{
-          await commentsApi.openComposer();
-        }} catch (err2) {{
-          showToast('打开评论框失败，请重试');
-        }}
-      }}
-    }}, true);
+    const viewportEl = document.getElementById('canvas-viewport');
+    const worldEl = document.getElementById('canvas-world');
 
-    (async () => {{
-      try {{
-        if (window.openArtifact && typeof window.openArtifact.use === 'function') {{
-          commentsApi = await window.openArtifact.use('comments');
-          if (commentsApi) {{
-            const btn = document.getElementById('comment-btn');
-            if (btn) btn.style.display = 'inline-block';
-          }}
-        }}
-      }} catch (e) {{}}
-    }})();
-
-    function loadPrefs() {{
-      try {{
-        return JSON.parse(localStorage.getItem(PREFS_KEY) || '{{}}');
-      }} catch (e) {{
-        return {{}};
-      }}
-    }}
-    function savePrefs(patch) {{
-      try {{
-        const cur = loadPrefs();
-        localStorage.setItem(PREFS_KEY, JSON.stringify({{ ...cur, ...patch }}));
-      }} catch (e) {{}}
-    }}
-    function setViewport(px) {{
-      document.documentElement.style.setProperty('--vp-width', px + 'px');
-      document.querySelectorAll('.seg button[data-vp]').forEach(btn => {{
-        btn.classList.toggle('active', Number(btn.dataset.vp) === Number(px));
-      }});
-      savePrefs({{ viewport: Number(px) }});
-    }}
-    function applyDark(dark) {{
-      document.body.classList.toggle('dark', Boolean(dark));
-      document.getElementById('dark-btn').textContent = dark ? '浅色模式' : '深色模式';
-    }}
-    function toggleDark() {{
-      const next = !document.body.classList.contains('dark');
-      applyDark(next);
-      savePrefs({{ dark: next }});
-    }}
-    function showToast(msg) {{
+    /* ---------- Utils ---------- */
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function countDataImages(snippet) {
+      const m = String(snippet || '').match(/(?:src|href)\s*=\s*["']data:image\//gi);
+      return m ? m.length : 0;
+    }
+    function showToast(msg, ms = 2500) {
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.classList.add('show');
-      clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => el.classList.remove('show'), 2400);
-    }}
-    function getAllSvgs() {{
-      return Array.from(document.querySelectorAll('#variants-root svg'));
-    }}
-    function scrubTime(val) {{
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), ms);
+    }
+    function loadJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) { return fallback; }
+    }
+    function saveJson(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    }
+
+    /* ---------- Camera & Layout ---------- */
+    let _camRaf = 0;
+    let _layoutSaveTimer = 0;
+    let _zoomIdleTimer = 0;
+    let _isZooming = false;
+    function markZoomActive() {
+      if (!_isZooming) {
+        _isZooming = true;
+        document.body.classList.add('is-zooming');
+        if (isPlaying) {
+          getAllSvgs().forEach(svg => {
+            if (typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
+          });
+        }
+      }
+      if (_zoomIdleTimer) clearTimeout(_zoomIdleTimer);
+      _zoomIdleTimer = setTimeout(() => {
+        _zoomIdleTimer = 0;
+        _isZooming = false;
+        document.body.classList.remove('is-zooming');
+        if (isPlaying) {
+          getAllSvgs().forEach(svg => {
+            if (typeof svg.unpauseAnimations === 'function') svg.unpauseAnimations();
+          });
+        }
+      }, 160);
+    }
+    function scheduleSaveLayout() {
+      if (_layoutSaveTimer) clearTimeout(_layoutSaveTimer);
+      _layoutSaveTimer = setTimeout(() => {
+        _layoutSaveTimer = 0;
+        saveJson(LAYOUT_KEY, { cam, artboardPos });
+      }, 250);
+    }
+    function applyCamera(immediateSave = false) {
+      closePinClusterMenu();
+      worldEl.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.scale})`;
+      document.getElementById('zoom-readout').textContent = Math.round(cam.scale * 100) + '%';
+      if (typeof syncDraftHoverBox === 'function') syncDraftHoverBox();
+      if (immediateSave) {
+        if (_layoutSaveTimer) { clearTimeout(_layoutSaveTimer); _layoutSaveTimer = 0; }
+        saveJson(LAYOUT_KEY, { cam, artboardPos });
+      } else {
+        scheduleSaveLayout();
+      }
+    }
+    function scheduleCamera() {
+      if (_camRaf) return;
+      _camRaf = requestAnimationFrame(() => {
+        _camRaf = 0;
+        applyCamera(false);
+      });
+    }
+    function clampScale(s) { return Math.min(2.6, Math.max(0.18, s)); }
+    function zoomAt(clientX, clientY, factor) {
+      const prev = cam.scale;
+      const next = clampScale(prev * factor);
+      if (Math.abs(next - prev) < 0.001) return;
+      const wx = (clientX - cam.x) / prev;
+      const wy = (clientY - cam.y) / prev;
+      cam.scale = next;
+      cam.x = clientX - wx * next;
+      cam.y = clientY - wy * next;
+      markZoomActive();
+      scheduleCamera();
+    }
+    function zoomBy(factor) {
+      zoomAt(window.innerWidth / 2, window.innerHeight / 2, factor);
+    }
+    function getVisibleArtboardBoxes() {
+      const boxes = [];
+      variants.forEach((_, idx) => {
+        const el = document.getElementById('artboard-' + idx);
+        if (!el || el.classList.contains('hidden-by-filter')) return;
+        const p = artboardPos[idx] || { x: 0, y: 0 };
+        boxes.push({
+          idx,
+          x: p.x,
+          y: p.y,
+          w: el.offsetWidth || currentVp,
+          h: Math.min(el.offsetHeight || 600, 900)
+        });
+      });
+      return boxes;
+    }
+    function boxesOverlap(a, b, pad = 8) {
+      return a.x < b.x + b.w - pad && a.x + a.w - pad > b.x && a.y < b.y + b.h - pad && a.y + a.h - pad > b.y;
+    }
+    function hasArtboardOverlap() {
+      const boxes = getVisibleArtboardBoxes();
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          if (boxesOverlap(boxes[i], boxes[j], 8)) return true;
+        }
+      }
+      return false;
+    }
+    function syncOverlapUI() {
+      const btn = document.getElementById('avoid-overlap-btn');
+      if (btn) {
+        btn.classList.toggle('active', autoAvoidOverlap);
+        btn.setAttribute('aria-pressed', autoAvoidOverlap ? 'true' : 'false');
+        btn.textContent = autoAvoidOverlap ? '防重叠' : '自由叠放';
+      }
+      const banner = document.getElementById('overlap-banner');
+      if (!banner) return;
+      const show = !autoAvoidOverlap && hasArtboardOverlap();
+      banner.classList.toggle('show', show);
+    }
+    function applyAvoidOverlap(enabled, savePref = false) {
+      autoAvoidOverlap = Boolean(enabled);
+      if (savePref) {
+        const prefs = loadJson(PREFS_KEY, {});
+        saveJson(PREFS_KEY, { ...prefs, autoAvoidOverlap });
+      }
+      if (autoAvoidOverlap && document.getElementById('artboard-0') && hasArtboardOverlap()) {
+        autoArrange(true);
+        return;
+      }
+      syncOverlapUI();
+    }
+    function toggleAvoidOverlap() {
+      const next = !autoAvoidOverlap;
+      const hadOverlap = next && hasArtboardOverlap();
+      applyAvoidOverlap(next, true);
+      if (next) showToast(hadOverlap ? '已开启防重叠，并自动齐排重叠画板' : '已开启防重叠：启动、拖放与切宽度自动避让');
+      else showToast('已切到自由叠放：可任意叠放，重叠时仅顶部提示');
+    }
+    function resolveOverlapFor(targetIdx, gap = 24) {
+      const boxes = getVisibleArtboardBoxes();
+      const target = boxes.find(b => b.idx === targetIdx);
+      if (!target) return false;
+      const others = boxes.filter(b => b.idx !== targetIdx);
+      if (!others.some(b => boxesOverlap(target, b, 4))) return false;
+      const origX = target.x;
+      const candidates = [];
+      others.forEach(b => {
+        if (target.y < b.y + b.h && target.y + target.h > b.y) {
+          candidates.push(b.x + b.w + gap, b.x - target.w - gap);
+        }
+      });
+      const clear = candidates.filter(cx => {
+        const probe = { ...target, x: cx };
+        return !others.some(b => boxesOverlap(probe, b, 4));
+      });
+      if (!clear.length) return false;
+      clear.sort((a, b) => Math.abs(a - origX) - Math.abs(b - origX));
+      target.x = clear[0];
+      artboardPos[targetIdx] = { x: Math.round(target.x), y: Math.round(target.y) };
+      const el = document.getElementById('artboard-' + targetIdx);
+      if (el) el.style.transform = `translate(${artboardPos[targetIdx].x}px, ${artboardPos[targetIdx].y}px)`;
+      return true;
+    }
+    function getEffectiveParentKey(v) {
+      if (!v) return '';
+      const mp = getMeta(v.key).parent;
+      if (mp) return mp;
+      return (v.patch && v.patch.parentKey) ? v.patch.parentKey : '';
+    }
+    function isPatchVariant(v) {
+      return Boolean(v && v.patch && typeof v.patch === 'object');
+    }
+    function stripPatchComment(raw) {
+      return String(raw || '').replace(/^\s*<!--\s*wxsvg-patch:[\s\S]*?-->\s*/i, '').trim();
+    }
+    function getPatchModuleList(root) {
+      if (!root) return [];
+      const isMod = el => {
+        const tag = (el.tagName || '').toUpperCase();
+        return tag === 'SECTION' || tag === 'SVG';
+      };
+      const top = Array.from(root.children).filter(isMod);
+      if (top.length === 1 && (top[0].tagName || '').toUpperCase() === 'SECTION') {
+        const inner = Array.from(top[0].children).filter(isMod);
+        if (inner.length >= 2) return inner;
+      }
+      return top;
+    }
+    function findVariantIdxByKey(key) {
+      if (!key) return -1;
+      return variants.findIndex(v => v.key === key || v.file === key);
+    }
+    function getActivePreviewForParent(parentKey) {
+      const pv = activePatchPreviews[parentKey];
+      if (!pv) return null;
+      const pIdx = findVariantIdxByKey(pv.patchKey);
+      if (pIdx < 0) {
+        delete activePatchPreviews[parentKey];
+        return null;
+      }
+      return { ...pv, patchIdx: pIdx };
+    }
+    function togglePatchPreview(patchIdx) {
+      const pv = variants[patchIdx];
+      if (!isPatchVariant(pv)) return;
+      const parentKey = pv.patch.parentKey || '';
+      const parentIdx = findVariantIdxByKey(parentKey);
+      if (parentIdx < 0) {
+        showToast('未在当前画布找到对应的原稿文件');
+        return;
+      }
+      const cur = activePatchPreviews[parentKey];
+      if (cur && cur.patchKey === pv.key) {
+        delete activePatchPreviews[parentKey];
+        renderArtboardBar(parentIdx);
+        renderArtboardBar(patchIdx);
+        mountVariant(parentIdx);
+        showToast('已退出临时预览，原稿已复原');
+        return;
+      }
+      const tIdx = Number(pv.patch.targetIndex || 0);
+      const pDoc = new DOMParser().parseFromString(variants[parentIdx].snippet, 'text/html');
+      const pModules = getPatchModuleList(pDoc.body);
+      if (!pModules[tIdx]) {
+        showToast(`未能在原稿定位目标模块（索引 ${tIdx}，共识别 ${pModules.length} 个模块）`, 3600);
+        return;
+      }
+      activePatchPreviews[parentKey] = {
+        patchKey: pv.key,
+        patchLabel: pv.label,
+        targetIndex: tIdx
+      };
+      renderArtboardBar(parentIdx);
+      variants.forEach((ov, i) => { if (isPatchVariant(ov) && ov.patch.parentKey === parentKey) renderArtboardBar(i); });
+      mountVariant(parentIdx);
+      showToast(`已在原稿临时套用「${pv.label}」（未写盘）`);
+    }
+    function clearPatchPreview(parentKey) {
+      const parentIdx = findVariantIdxByKey(parentKey);
+      if (!activePatchPreviews[parentKey]) return;
+      delete activePatchPreviews[parentKey];
+      if (parentIdx >= 0) {
+        renderArtboardBar(parentIdx);
+        mountVariant(parentIdx);
+      }
+      variants.forEach((ov, i) => { if (isPatchVariant(ov) && ov.patch.parentKey === parentKey) renderArtboardBar(i); });
+      showToast('已退出临时预览，原稿已复原');
+    }
+    async function mergePatchVariant(patchIdx, forceOverwrite = false) {
+      const pv = variants[patchIdx];
+      if (!isPatchVariant(pv)) return;
+      if (!SERVER_CFG.enabled) {
+        showToast('离线单文件无法写回原稿，请使用 --serve 实时模式执行「采纳并合并」', 3500);
+        return;
+      }
+      const parentIdx = findVariantIdxByKey(pv.patch.parentKey || '');
+      const parentLabel = parentIdx >= 0 ? variants[parentIdx].label : (pv.patch.parent || '原稿');
+      const targetDesc = pv.patch.targetLabel || `第 ${(Number(pv.patch.targetIndex || 0) + 1)} 模块`;
+      const siblingCount = variants.filter(ov =>
+        isPatchVariant(ov) && ov.patch.parentKey === pv.patch.parentKey &&
+        Number(ov.patch.targetIndex || 0) === Number(pv.patch.targetIndex || 0)
+      ).length;
+      if (!forceOverwrite) {
+        const msg = `将局部方案「${pv.label}」合并回「${parentLabel}」的【${targetDesc}】？\n`
+          + `• 自动为原稿创建 .bak 备份\n`
+          + `• 合并后把此局部模块的 ${siblingCount} 个碎片卡移入回收站（可随时还原）`;
+        if (!window.confirm(msg)) return;
+      }
+      try {
+        const resp = await fetch('/api/merge-patch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            key: pv.key,
+            trashSiblings: true,
+            force: Boolean(forceOverwrite),
+            expectedRevision: stateRevision
+          })
+        });
+        const res = await resp.json();
+        if (resp.status === 409 && res.error === 'target_conflict') {
+          if (window.confirm(`冲突提醒：${res.message || '原稿对应模块已被修改'}。\n仍要强制用「${pv.label}」覆盖该模块吗？（会自动备份 .bak）`)) {
+            return mergePatchVariant(patchIdx, true);
+          }
+          return;
+        }
+        if (resp.status === 409) {
+          if (res.state) applyServerSnapshot(res.state, res.revision);
+          showToast('状态已被其他窗口更新，请重试', 3200);
+          return;
+        }
+        if (!resp.ok || !res.ok) throw new Error(res.error || '合并失败');
+        if (pv.patch.parentKey) delete activePatchPreviews[pv.patch.parentKey];
+        if (Array.isArray(res.trash)) {
+          trashItems = res.trash;
+          updateTrashBadge(trashItems.length);
+        }
+        applyRemovedKeysLocally(res.trashedKeys || [], res.variants, res.state, res.version, res.parentKey ? [res.parentKey] : []);
+        if (trashDrawerOpen) renderTrashDrawer();
+        showToast(`已将「${pv.label}」合并回「${parentLabel}」，并归档 ${res.trashedKeys ? res.trashedKeys.length : 1} 张碎片卡（备份：${res.backup || '.bak'}）`, 4200);
+      } catch (err) {
+        showToast('合并失败：' + err.message, 3800);
+      }
+    }
+    function autoArrange(fitAfter = false) {
+      const gap = 64;
+      const patchByParent = {};
+      const fullList = [];
+      variants.forEach((v, idx) => {
+        if (isPatchVariant(v) && findVariantIdxByKey(v.patch.parentKey) >= 0) {
+          const pk = v.patch.parentKey;
+          if (!patchByParent[pk]) patchByParent[pk] = [];
+          patchByParent[pk].push(idx);
+        } else {
+          fullList.push(idx);
+        }
+      });
+      let cursorX = 0;
+      fullList.forEach(idx => {
+        const v = variants[idx];
+        artboardPos[idx] = { x: cursorX, y: 0 };
+        const el = document.getElementById('artboard-' + idx);
+        if (el) el.style.transform = `translate(${artboardPos[idx].x}px, ${artboardPos[idx].y}px)`;
+        if (SERVER_CFG.enabled && getMeta(v.key).pos) persistMetaPatch(v.key, { pos: null });
+        cursorX += currentVp + gap;
+        const patches = patchByParent[v.key] || [];
+        if (patches.length) {
+          let py = 0;
+          patches.forEach(pIdx => {
+            const pv = variants[pIdx];
+            artboardPos[pIdx] = { x: cursorX, y: py };
+            const pEl = document.getElementById('artboard-' + pIdx);
+            if (pEl) pEl.style.transform = `translate(${artboardPos[pIdx].x}px, ${artboardPos[pIdx].y}px)`;
+            if (SERVER_CFG.enabled && getMeta(pv.key).pos) persistMetaPatch(pv.key, { pos: null });
+            py += Math.max(220, (pEl ? pEl.offsetHeight : 240) + 28);
+          });
+          cursorX += currentVp + gap;
+        }
+      });
+      renderLineageEdges();
+      syncOverlapUI();
+      if (fitAfter) fitAll();
+      else applyCamera(true);
+    }
+    function fitAll() {
+      if (!variants.length) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      variants.forEach((_, idx) => {
+        const p = artboardPos[idx] || { x: 0, y: 0 };
+        const el = document.getElementById('artboard-' + idx);
+        const w = el ? el.offsetWidth : currentVp;
+        const h = el ? Math.min(el.offsetHeight, 920) : 720;
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x + w);
+        maxY = Math.max(maxY, p.y + h);
+      });
+      const padX = 60, padTop = 92, padBot = 64;
+      const vw = Math.max(200, window.innerWidth - padX * 2);
+      const vh = Math.max(200, window.innerHeight - padTop - padBot);
+      const bw = Math.max(1, maxX - minX);
+      const bh = Math.max(1, maxY - minY);
+      const scale = clampScale(Math.min(vw / bw, vh / bh, 1));
+      cam.scale = scale;
+      cam.x = padX + (vw - bw * scale) / 2 - minX * scale;
+      cam.y = padTop - minY * scale + Math.max(0, (vh - bh * scale) / 2);
+      applyCamera();
+    }
+    function focusArtboard(idx, targetYPct = null) {
+      const p = artboardPos[idx] || { x: 0, y: 0 };
+      const el = document.getElementById('artboard-' + idx);
+      const w = el ? el.offsetWidth : currentVp;
+      const phone = document.getElementById('phone-' + idx);
+      const phoneH = phone ? phone.offsetHeight : 600;
+      const headH = el ? el.offsetHeight - phoneH : 90;
+      cam.scale = Math.max(0.85, Math.min(cam.scale, 1.25));
+      const worldX = p.x + w / 2;
+      const worldY = p.y + (targetYPct !== null ? headH + (phoneH * targetYPct / 100) : Math.min(340, phoneH / 2));
+      const drawerOffset = drawerOpen ? 160 : 0;
+      cam.x = (window.innerWidth - drawerOffset) / 2 - worldX * cam.scale;
+      cam.y = window.innerHeight / 2 - worldY * cam.scale + 24;
+      applyCamera();
+    }
+
+    /* ---------- Tool / Viewport / Dark Mode ---------- */
+    function setViewport(px) {
+      currentVp = Number(px);
+      document.documentElement.style.setProperty('--vp-width', currentVp + 'px');
+      document.querySelectorAll('.seg button[data-vp]').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.vp) === currentVp);
+      });
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, viewport: currentVp });
+      if (document.getElementById('artboard-0')) {
+        requestAnimationFrame(() => {
+          if (autoAvoidOverlap && hasArtboardOverlap()) autoArrange(true);
+          else syncOverlapUI();
+          renderPins();
+        });
+      }
+    }
+    function applyDark(dark) {
+      document.body.classList.toggle('dark', Boolean(dark));
+      document.getElementById('dark-btn').textContent = dark ? '浅色' : '深色';
+    }
+    function toggleDark() {
+      const next = !document.body.classList.contains('dark');
+      applyDark(next);
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, dark: next });
+    }
+    function setTool(mode) {
+      const prevMode = toolMode;
+      const wasReady = viewportEl.dataset.toolReady === '1';
+      if (wasReady && mode === prevMode) return;
+      viewportEl.dataset.toolReady = '1';
+      toolMode = mode;
+      document.querySelectorAll('.seg button[data-tool]').forEach(b => {
+        b.classList.toggle('active', b.dataset.tool === mode);
+      });
+      viewportEl.classList.remove('mode-browse', 'mode-edit', 'mode-sort', 'mode-comment');
+      viewportEl.classList.add('mode-' + mode);
+      document.body.classList.toggle('pins-show-num', mode === 'comment');
+      const hints = {
+        browse: '拖曳空白处平移 · 滚轮缩放 · 拖画板标题栏摆位 · 按 C 钉批注',
+        edit: '编辑模式：双击文字改字 · 拖本地图片到 img/SVG image 上换图预览（Esc 退出）',
+        sort: '排序模式：拖拽或点上/下移动顶层 <section> 模块，不破坏 SVG 内部 ID 链',
+        comment: SERVER_CFG.enabled
+          ? '批注模式：点击下钉 · 拖曳框选区域 · Tab 切换叠压图层 · Space+拖平移'
+          : '批注模式：点击下钉 · 拖曳框选区域 · Tab 切换叠压图层 · Enter 保存'
+      };
+      document.getElementById('hint-pill').textContent = hints[mode] || '';
+      if (mode !== 'comment') {
+        closeCommentPopover();
+        if (typeof hideCommentHover === 'function') hideCommentHover();
+      }
+      if (mode !== 'edit') closeTextPopover();
+      if (wasReady && (prevMode === 'sort' || mode === 'sort')) {
+        variants.forEach((_, idx) => mountVariant(idx));
+      } else if (mode === 'edit') {
+        document.querySelectorAll('.stage-host').forEach(stage => {
+          if (stage.dataset.editHintsReady !== '1') attachEditVisualHints(stage);
+        });
+      }
+    }
+    function toggleScrubber() {
+      document.getElementById('scrubber-row').classList.toggle('open');
+    }
+    function toggleDrawer(force) {
+      drawerOpen = typeof force === 'boolean' ? force : !drawerOpen;
+      if (drawerOpen) {
+        trashDrawerOpen = false;
+        const td = document.getElementById('trash-drawer');
+        if (td) td.classList.remove('open');
+      }
+      document.getElementById('comment-drawer').classList.toggle('open', drawerOpen);
+      renderComments();
+    }
+    async function toggleTrashDrawer(force) {
+      trashDrawerOpen = typeof force === 'boolean' ? force : !trashDrawerOpen;
+      if (trashDrawerOpen) {
+        drawerOpen = false;
+        const cd = document.getElementById('comment-drawer');
+        if (cd) cd.classList.remove('open');
+      }
+      const td = document.getElementById('trash-drawer');
+      if (td) td.classList.toggle('open', trashDrawerOpen);
+      if (trashDrawerOpen && SERVER_CFG.enabled) await fetchTrashItems();
+      renderTrashDrawer();
+    }
+
+    /* ---------- SMIL Timeline ---------- */
+    function getAllSvgs() { return Array.from(document.querySelectorAll('.stage-host svg')); }
+    function scrubTime(val) {
       const t = Number(val);
       isPlaying = false;
-      document.getElementById('play-btn').textContent = '继续播放';
+      document.getElementById('play-btn').textContent = '继续';
       document.getElementById('time-readout').textContent = t.toFixed(1) + 's / ' + MAX_DUR.toFixed(1) + 's';
-      getAllSvgs().forEach(svg => {{
+      getAllSvgs().forEach(svg => {
         if (typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
         if (typeof svg.setCurrentTime === 'function') svg.setCurrentTime(t);
-      }});
-    }}
-    function togglePlay() {{
+      });
+    }
+    function togglePlay() {
       isPlaying = !isPlaying;
-      document.getElementById('play-btn').textContent = isPlaying ? '暂停时间轴' : '继续播放';
-      getAllSvgs().forEach(svg => {{
+      document.getElementById('play-btn').textContent = isPlaying ? '暂停' : '继续';
+      getAllSvgs().forEach(svg => {
         if (isPlaying && typeof svg.unpauseAnimations === 'function') svg.unpauseAnimations();
         if (!isPlaying && typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
-      }});
-    }}
-    function escapeHtml(s) {{
-      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }}
-    function mountVariant(idx) {{
-      const stage = document.getElementById('stage-' + idx);
-      if (!stage) return;
-      stage.innerHTML = '';
-      requestAnimationFrame(() => {{
-        stage.innerHTML = VARIANTS[idx].snippet;
-      }});
-    }}
-    function replayVariant(idx) {{
+      });
+    }
+    function replayVariant(idx) {
       mountVariant(idx);
-      showToast('已重置「' + VARIANTS[idx].label + '」交互状态');
-    }}
-    function replayAll() {{
-      VARIANTS.forEach((_, idx) => mountVariant(idx));
+      showToast('已重置「' + variants[idx].label + '」');
+    }
+    function replayAll() {
+      variants.forEach((_, idx) => mountVariant(idx));
       document.getElementById('time-range').value = 0;
       document.getElementById('time-readout').textContent = '0.0s / ' + MAX_DUR.toFixed(1) + 's';
       isPlaying = true;
-      document.getElementById('play-btn').textContent = '暂停时间轴';
+      document.getElementById('play-btn').textContent = '暂停';
       showToast('已重播全部方案');
-    }}
-    async function copyVariant(idx) {{
-      const v = VARIANTS[idx];
-      if (v.report.error_count > 0) {{
-        const proceed = window.confirm('当前方案有 ' + v.report.error_count + ' 项微信白名单错误（会被草稿箱剥离或拒收）。仍要复制源码吗？');
-        if (!proceed) return;
-      }}
-      const raw = v.snippet;
-      try {{
-        if (navigator.clipboard && window.ClipboardItem) {{
-          const blobHtml = new Blob([raw], {{ type: 'text/html' }});
-          const blobText = new Blob([raw], {{ type: 'text/plain' }});
-          await navigator.clipboard.write([new ClipboardItem({{ 'text/html': blobHtml, 'text/plain': blobText }})]);
-          showToast('已复制「' + v.label + '」纯净富文本，可直接粘贴到公众号草稿箱');
-          return;
-        }}
-      }} catch (e) {{}}
-      const tmp = document.createElement('div');
-      tmp.style.position = 'fixed';
-      tmp.style.left = '-9999px';
-      tmp.innerHTML = raw;
-      document.body.appendChild(tmp);
-      const range = document.createRange();
-      range.selectNodeContents(tmp);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      document.execCommand('copy');
-      sel.removeAllRanges();
-      document.body.removeChild(tmp);
-      showToast('已复制「' + v.label + '」纯净富文本（兼容模式）');
-    }}
-    function renderAll() {{
-      const root = document.getElementById('variants-root');
-      root.innerHTML = VARIANTS.map((v, idx) => {{
-        const r = v.report;
-        let lampClass = 'ok';
-        let lampText = '✓ 微信白名单通过 (0 errors)';
-        if (r.error_count > 0) {{
-          lampClass = 'err';
-          lampText = '✕ 拦截 ' + r.error_count + ' 项微信禁区';
-        }} else if (r.warning_count > 0) {{
-          lampClass = 'warn';
-          lampText = '✓ 0 errors · ' + r.warning_count + ' 条提醒';
-        }}
-        const allItems = [
-          ...r.errors.map(x => '<li><strong>ERROR L' + x.line + ' [' + x.code + ']</strong>: ' + escapeHtml(x.message) + '</li>'),
-          ...r.warnings.map(x => '<li><strong>WARN L' + x.line + ' [' + x.code + ']</strong>: ' + escapeHtml(x.message) + '</li>')
-        ];
-        const issuesHtml = allItems.length
-          ? '<details class="issues"' + (r.error_count > 0 ? ' open' : '') + '><summary>查看校验明细（' + allItems.length + ' 条）</summary><ul>' + allItems.join('') + '</ul></details>'
-          : '';
-        const topProse = FULL_ARTICLE ? '' : '<p class="prose muted">（上方正文上下文占位：确认模块与正文段落的间距和视觉节奏。）</p>';
-        const botProse = FULL_ARTICLE ? '' : '<p class="prose muted" style="margin-top:14px;">（下方正文上下文占位：核心标题与参数建议保留真实 HTML 文字，方便微信搜索。）</p>';
-        const copyClass = r.error_count > 0 ? 'copy-btn blocked' : 'copy-btn';
-        const copyLabel = r.error_count > 0 ? '复制源码（含报错）' : '复制为公众号富文本';
+    }
+
+    /* ---------- Metadata / Decisions / Lineage ---------- */
+    function getMeta(key) {
+      if (!variantMeta[key]) variantMeta[key] = { decision: '', parent: '', group: '', note: '', pos: null };
+      return variantMeta[key];
+    }
+    function syncGroupFilterOptions() {
+      const sel = document.getElementById('filter-group');
+      if (!sel) return;
+      const groups = Array.from(new Set(variants.map(v => v.group || '').filter(Boolean))).sort();
+      const prev = sel.value;
+      if (!groups.length) {
+        sel.style.display = 'none';
+        sel.value = '';
+        return;
+      }
+      sel.style.display = '';
+      sel.innerHTML = '<option value="">全部目录</option>' + groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+      if (groups.includes(prev)) sel.value = prev;
+    }
+    function applyFilters() {
+      const decFilter = (document.getElementById('filter-decision')?.value || '');
+      const grpFilter = (document.getElementById('filter-group')?.value || '');
+      variants.forEach((v, idx) => {
+        const el = document.getElementById('artboard-' + idx);
+        if (!el) return;
+        const m = getMeta(v.key);
+        const dec = m.decision || '';
+        let matchDec = true;
+        if (decFilter === 'hide_reject') matchDec = dec !== 'reject';
+        else if (decFilter === 'undecided') matchDec = !dec;
+        else if (decFilter) matchDec = dec === decFilter;
+        const matchGrp = !grpFilter || (v.group || '') === grpFilter;
+        const notHidden = SERVER_CFG.enabled || !hiddenKeys.includes(v.key);
+        el.classList.toggle('hidden-by-filter', !(matchDec && matchGrp && notHidden));
+      });
+      renderLineageEdges();
+      syncOverlapUI();
+      if (trashDrawerOpen) renderTrashDrawer();
+    }
+    function applyDecisionClass(idx) {
+      const el = document.getElementById('artboard-' + idx);
+      if (!el) return;
+      const dec = getMeta(variants[idx].key).decision || '';
+      el.classList.remove('decision-adopt', 'decision-keep', 'decision-reject');
+      if (dec) el.classList.add('decision-' + dec);
+    }
+    let _metaQueue = Promise.resolve();
+    function persistMetaPatch(fileKey, patch) {
+      const cur = getMeta(fileKey);
+      Object.assign(cur, patch);
+      if (!SERVER_CFG.enabled) {
+        saveJson(META_KEY, variantMeta);
+        return Promise.resolve(true);
+      }
+      const run = async () => {
+        try {
+          const resp = await fetch('/api/meta', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: fileKey, patch, expectedRevision: stateRevision })
+          });
+          const res = await resp.json();
+          if (resp.status === 409) {
+            applyServerSnapshot(res.state, res.revision);
+            showToast('检测到另一窗口已更新状态，已自动同步最新版本', 3200);
+            return false;
+          }
+          if (resp.ok && res.ok) {
+            if (res.meta) variantMeta = res.meta;
+            if (typeof res.revision === 'number') stateRevision = res.revision;
+            if (res.version) serverVersion = res.version;
+            return true;
+          }
+        } catch (err) {
+          showToast('同步元数据失败，已暂存本地：' + err.message);
+        }
+        saveJson(META_KEY, variantMeta);
+        return true;
+      };
+      const job = _metaQueue.then(run, run);
+      _metaQueue = job.catch(() => {});
+      return job;
+    }
+    async function setVariantDecision(idx, dec, e) {
+      if (e) e.stopPropagation();
+      const v = variants[idx];
+      if (!v) return;
+      const cur = getMeta(v.key).decision || '';
+      const next = cur === dec ? '' : dec;
+      await persistMetaPatch(v.key, { decision: next });
+      applyDecisionClass(idx);
+      renderArtboardBar(idx);
+      applyFilters();
+      if (focusIdx === idx) renderFocusHeader();
+      const labels = { adopt: '已采纳', keep: '已保留', reject: '已弃用', '': '已清除状态' };
+      showToast(`${v.label}：${labels[next] || ''}`);
+    }
+    async function setVariantParent(idx, parentKey) {
+      const v = variants[idx];
+      if (!v) return;
+      if (parentKey === v.key) parentKey = '';
+      await persistMetaPatch(v.key, { parent: parentKey });
+      renderLineageEdges();
+      showToast(parentKey ? '已更新血缘连线' : '已清除血缘连线');
+    }
+    function renderLineageEdges() {
+      let svg = document.getElementById('lineage-svg');
+      if (!svg) {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('id', 'lineage-svg');
+        svg.innerHTML = '<defs><marker id="wx-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)" /></marker></defs><g id="lineage-group"></g>';
+        worldEl.insertBefore(svg, worldEl.firstChild);
+      }
+      const g = svg.querySelector('#lineage-group');
+      if (!g) return;
+      g.innerHTML = '';
+      const keyToIdx = {};
+      variants.forEach((v, i) => { keyToIdx[v.key] = i; });
+      let arcLane = 0;
+      variants.forEach((v, childIdx) => {
+        const parentKey = getEffectiveParentKey(v);
+        if (!parentKey || !(parentKey in keyToIdx)) return;
+        const parentIdx = keyToIdx[parentKey];
+        if (parentIdx === childIdx) return;
+        const pEl = document.getElementById('artboard-' + parentIdx);
+        const cEl = document.getElementById('artboard-' + childIdx);
+        if (!pEl || !cEl || pEl.classList.contains('hidden-by-filter') || cEl.classList.contains('hidden-by-filter')) return;
+        const pp = artboardPos[parentIdx] || { x: 0, y: 0 };
+        const cp = artboardPos[childIdx] || { x: 0, y: 0 };
+        const pw = pEl.offsetWidth || currentVp;
+        const cw = cEl.offsetWidth || currentVp;
+        const y1 = pp.y + 56;
+        const y2 = cp.y + 56;
+        const rightFlow = cp.x >= pp.x;
+        const sx = rightFlow ? pp.x + pw : pp.x;
+        const ex = rightFlow ? cp.x : cp.x + cw;
+        const spanMinX = Math.min(sx, ex);
+        const spanMaxX = Math.max(sx, ex);
+        const spanMinY = Math.min(y1, y2) - 24;
+        const spanMaxY = Math.max(y1, y2) + 24;
+        const blockers = [];
+        variants.forEach((_, midIdx) => {
+          if (midIdx === parentIdx || midIdx === childIdx) return;
+          const mEl = document.getElementById('artboard-' + midIdx);
+          if (!mEl || mEl.classList.contains('hidden-by-filter')) return;
+          const mp = artboardPos[midIdx] || { x: 0, y: 0 };
+          const mw = mEl.offsetWidth || currentVp;
+          const mh = Math.min(mEl.offsetHeight || 600, 900);
+          if (mp.x < spanMaxX && mp.x + mw > spanMinX && mp.y < spanMaxY && mp.y + mh > spanMinY) {
+            blockers.push(mp);
+          }
+        });
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('class', isPatchVariant(v) ? 'lineage-edge patch' : 'lineage-edge');
+        path.setAttribute('marker-end', 'url(#wx-arrow)');
+        if (blockers.length) {
+          // Route non-adjacent links above intervening artboards so arrows are never hidden.
+          const topY = Math.min(pp.y, cp.y, ...blockers.map(b => b.y));
+          const apexY = topY - 36 - (arcLane++) * 26;
+          // Cubic Bezier midpoint is 0.125*(y0+y1)+0.75*ctrlY, so solve ctrlY for exact clearance.
+          const archY = (apexY - 0.125 * (pp.y + cp.y)) / 0.75;
+          const asx = pp.x + pw / 2;
+          const aex = cp.x + cw / 2;
+          path.setAttribute('d', `M ${asx} ${pp.y} C ${asx} ${archY}, ${aex} ${archY}, ${aex} ${cp.y}`);
+        } else {
+          const dx = Math.max(48, Math.abs(ex - sx) * 0.45);
+          const c1x = rightFlow ? sx + dx : sx - dx;
+          const c2x = rightFlow ? ex - dx : ex + dx;
+          path.setAttribute('d', `M ${sx} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${ex} ${y2}`);
+        }
+        g.appendChild(path);
+      });
+    }
+
+    /* ---------- Focus View ("逐张看") ---------- */
+    function renderFocusHeader() {
+      const v = variants[focusIdx];
+      if (!v) return;
+      document.getElementById('focus-title').textContent = v.label;
+      document.getElementById('focus-counter').textContent = `${focusIdx + 1} / ${variants.length}`;
+      document.getElementById('focus-article-title').textContent = TITLE;
+      document.getElementById('focus-article-sub').textContent = `${v.label}${v.group ? ' · ' + v.group : ''} · 逐张专注预览`;
+      const dec = getMeta(v.key).decision || '';
+      document.getElementById('focus-decisions').innerHTML = [
+        ['adopt', '采纳'],
+        ['keep', '保留'],
+        ['reject', '弃用']
+      ].map(([k, txt]) => `<button type="button" class="dec-btn ${k}${dec === k ? ' active' : ''}" onclick="setVariantDecision(${focusIdx}, '${k}', event)">${txt}</button>`).join('');
+    }
+    function openFocusOverlay(idx) {
+      if (idx < 0 || idx >= variants.length) return;
+      focusIdx = idx;
+      selectedVariantIdx = idx;
+      document.getElementById('focus-overlay').classList.add('open');
+      renderFocusHeader();
+      replayFocus();
+    }
+    function closeFocusOverlay() {
+      document.getElementById('focus-overlay').classList.remove('open');
+      focusIdx = -1;
+    }
+    function stepFocus(delta) {
+      if (!variants.length) return;
+      const next = (focusIdx + delta + variants.length) % variants.length;
+      openFocusOverlay(next);
+    }
+    function replayFocus() {
+      const v = variants[focusIdx];
+      const stage = document.getElementById('focus-stage');
+      if (!v || !stage) return;
+      stage.innerHTML = '';
+      requestAnimationFrame(() => { stage.innerHTML = v.snippet; });
+    }
+
+    /* ---------- Offline Feedback Copy ---------- */
+    function saveFeedbackCopy() {
+      const payload = {
+        schema: 1,
+        title: TITLE,
+        exportedAt: new Date().toISOString(),
+        revision: stateRevision,
+        comments,
+        meta: variantMeta,
+        variants: variants.map(v => ({ key: v.key, label: v.label, file: v.file, group: v.group }))
+      };
+      const safeJson = JSON.stringify(payload).replace(/<\//g, '<\\/');
+      let htmlDoc = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const markerRe = /<script\s+type="application\/json"\s+id="wxsvg-feedback-data">[\s\S]*?<\/script>/i;
+      const replacement = `<script type="application/json" id="wxsvg-feedback-data">${safeJson}<\/script>`;
+      if (markerRe.test(htmlDoc)) htmlDoc = htmlDoc.replace(markerRe, () => replacement);
+      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      a.download = `wxsvg-feedback-${stamp}.html`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('已导出带批注与采纳状态的副本 HTML，可发给他人继续批注或回传给 Agent');
+    }
+
+    /* ---------- Pan / Zoom / Artboard Drag ---------- */
+    let dragState = null;
+    viewportEl.addEventListener('pointerdown', (e) => {
+      const isBlank = e.target === viewportEl || e.target === worldEl;
+      const middleOrRight = e.button === 1 || e.button === 2;
+      if (middleOrRight || spaceDown || isBlank) {
+        if (e.button === 2) e.preventDefault();
+        dragState = {
+          type: 'pan',
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: cam.x,
+          origY: cam.y
+        };
+        viewportEl.classList.add('panning');
+        viewportEl.setPointerCapture(e.pointerId);
+      }
+    });
+    viewportEl.addEventListener('contextmenu', (e) => {
+      if (e.target === viewportEl || e.target === worldEl) e.preventDefault();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragState) return;
+      if (dragState.type === 'pan') {
+        cam.x = dragState.origX + (e.clientX - dragState.startX);
+        cam.y = dragState.origY + (e.clientY - dragState.startY);
+        scheduleCamera();
+      } else if (dragState.type === 'artboard') {
+        const dx = (e.clientX - dragState.startX) / cam.scale;
+        const dy = (e.clientY - dragState.startY) / cam.scale;
+        const p = { x: dragState.origX + dx, y: dragState.origY + dy };
+        artboardPos[dragState.idx] = p;
+        const el = document.getElementById('artboard-' + dragState.idx);
+        if (el) el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+        renderLineageEdges();
+        scheduleSaveLayout();
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!dragState) return;
+      if (dragState.type === 'artboard') {
+        const el = document.getElementById('artboard-' + dragState.idx);
+        if (el) el.classList.remove('dragging');
+        const v = variants[dragState.idx];
+        const nudged = autoAvoidOverlap ? resolveOverlapFor(dragState.idx) : false;
+        const p = artboardPos[dragState.idx];
+        if (nudged) {
+          renderLineageEdges();
+          scheduleSaveLayout();
+          showToast('已自动避开重叠画板（可在右下角切为「自由叠放」）', 2000);
+        }
+        syncOverlapUI();
+        if (v && p && SERVER_CFG.enabled) {
+          persistMetaPatch(v.key, { pos: { x: Math.round(p.x), y: Math.round(p.y) } });
+        }
+      }
+      dragState = null;
+      viewportEl.classList.remove('panning');
+    });
+    viewportEl.addEventListener('wheel', (e) => {
+      const insidePhone = e.target.closest && e.target.closest('.phone');
+      const isPinch = e.ctrlKey || e.metaKey;
+      // Allow horizontal trackpad scroll inside horizontal swipe galleries
+      if (insidePhone && !isPinch && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      if (isPinch || !insidePhone) {
+        const factor = Math.exp(-e.deltaY * (isPinch ? 0.008 : 0.0022));
+        zoomAt(e.clientX, e.clientY, factor);
+      } else {
+        cam.y -= e.deltaY;
+        cam.x -= e.deltaX;
+        scheduleCamera();
+      }
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+      if (inInput) return;
+      if (toolMode === 'comment' && e.key === 'Tab' && cycleCommentLayer(e.shiftKey ? -1 : 1)) {
+        e.preventDefault();
+        return;
+      }
+      if (e.code === 'Space') { spaceDown = true; viewportEl.classList.add('space-ready'); }
+      if (e.key === 'c' || e.key === 'C') setTool(toolMode === 'comment' ? 'browse' : 'comment');
+      if (e.key === 'e' || e.key === 'E') setTool(toolMode === 'edit' ? 'browse' : 'edit');
+      if (e.key === 's' || e.key === 'S') setTool(toolMode === 'sort' ? 'browse' : 'sort');
+      if (e.key === 'h' || e.key === 'H') { e.preventDefault(); togglePinsVisible(); return; }
+      if (focusIdx >= 0) {
+        if (e.key === 'Escape') { closeFocusOverlay(); return; }
+        if (e.key === 'ArrowLeft') { stepFocus(-1); return; }
+        if (e.key === 'ArrowRight') { stepFocus(1); return; }
+        return;
+      }
+      if (e.key === 'v' || e.key === 'V' || e.key === 'Escape') {
+        closeCommentPopover();
+        closeTextPopover();
+        closePinClusterMenu();
+        if (e.key === 'Escape' && trashDrawerOpen) toggleTrashDrawer(false);
+        setTool('browse');
+      }
+      if ((e.key === '+' || e.key === '=') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); zoomBy(1.18); }
+      if (e.key === '-' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); zoomBy(0.85); }
+      if (e.key === '0' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); fitAll(); }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') { spaceDown = false; viewportEl.classList.remove('space-ready'); }
+    });
+
+    function startArtboardDrag(e, idx) {
+      if (e.target.closest('button, details, summary, input, select')) return;
+      e.stopPropagation();
+      selectedVariantIdx = idx;
+      document.querySelectorAll('.artboard').forEach((el, i) => el.classList.toggle('selected', i === idx));
+      const p = artboardPos[idx] || { x: 0, y: 0 };
+      const el = document.getElementById('artboard-' + idx);
+      if (el) el.classList.add('dragging');
+      dragState = { type: 'artboard', idx, startX: e.clientX, startY: e.clientY, origX: p.x, origY: p.y };
+    }
+
+    /* ---------- Variant Rendering & Clean Serialization ---------- */
+    function renderArtboardBar(idx) {
+      const v = variants[idx];
+      const isPatch = isPatchVariant(v);
+      const r = v.report || { ok: true, error_count: 0, warning_count: 0, size_kb: 0, errors: [], warnings: [] };
+      const headEl = document.getElementById('ab-head-' + idx);
+      if (!headEl) return;
+      let lampClass = 'ok';
+      let lampText = '0 errors';
+      if (r.error_count > 0) {
+        lampClass = 'err';
+        lampText = r.error_count + ' 禁区';
+      } else if (r.warning_count > 0) {
+        lampClass = 'warn';
+        lampText = '0 err · ' + r.warning_count + ' 提醒';
+      }
+      const allItems = [
+        ...(r.errors || []).map(x => '<li><strong>ERROR L' + x.line + ' [' + x.code + ']</strong>: ' + escapeHtml(x.message) + '</li>'),
+        ...(r.warnings || []).map(x => '<li><strong>WARN L' + x.line + ' [' + x.code + ']</strong>: ' + escapeHtml(x.message) + '</li>')
+      ];
+      const issuesHtml = allItems.length
+        ? '<details class="issues"' + (r.error_count > 0 ? ' open' : '') + '><summary>校验明细（' + allItems.length + '）</summary><ul>' + allItems.join('') + '</ul></details>'
+        : '';
+      const dataImgBadge = v.localDataImages > 0
+        ? '<div class="ab-notice">含 ' + v.localDataImages + ' 张本地预览图（data: URL 会被公众号过滤，发布前请替换为图床 / 素材库 URL）</div>'
+        : '';
+      const serverSyncBadge = v.pendingServerSnippet !== null
+        ? '<div class="ab-notice sync"><span>磁盘源文件已更新</span><button type="button" class="ab-btn save" onclick="acceptServerUpdate(' + idx + ')">加载最新</button></div>'
+        : '';
+      const activePv = getActivePreviewForParent(v.key);
+      const previewBanner = activePv
+        ? `<div class="ab-notice preview"><span>正在预览局部方案「${escapeHtml(activePv.patchLabel)}」（未写盘）</span><span class="pv-btns"><button type="button" class="ab-btn" onclick="clearPatchPreview('${escapeHtml(v.key)}')">退出预览</button>${SERVER_CFG.enabled ? `<button type="button" class="ab-btn merge" onclick="mergePatchVariant(${activePv.patchIdx})">采纳并合并</button>` : ''}</span></div>`
+        : '';
+      const copyClass = isPatch ? 'ab-btn disabled-patch' : (r.error_count > 0 ? 'ab-btn copy blocked' : 'ab-btn copy');
+      const copyLabel = isPatch ? '复制(请先合并)' : (r.error_count > 0 ? '复制(含报错)' : '复制公众号富文本');
+      const dirtyBtns = v.dirty
+        ? (SERVER_CFG.enabled ? '<button type="button" class="ab-btn save" onclick="saveVariantToDisk(' + idx + ')">写回源文件</button>' : '')
+          + '<button type="button" class="ab-btn" onclick="resetVariant(' + idx + ')">还原</button>'
+        : '';
+      const dirtyTag = v.dirty ? ' <span style="color:var(--accent);">● 已改' + v.editCount + '</span>' : '';
+      const groupTag = v.group ? `<span class="ab-group-tag" title="${escapeHtml(v.group)}">${escapeHtml(v.group)}</span>` : '';
+      const patchBadge = isPatch
+        ? `<span class="patch-badge" title="局部碎片：仅替换原稿对应模块">局部 · ${escapeHtml(v.patch.targetLabel || ('模块 ' + (Number(v.patch.targetIndex || 0) + 1)))}</span>`
+        : '';
+      const m = getMeta(v.key);
+      const dec = m.decision || '';
+      const decBtns = [
+        ['adopt', '采纳'],
+        ['keep', '保留'],
+        ['reject', '弃用']
+      ].map(([k, txt]) => `<button type="button" class="dec-btn ${k}${dec === k ? ' active' : ''}" onclick="setVariantDecision(${idx}, '${k}', event)">${txt}</button>`).join('');
+      const effParent = getEffectiveParentKey(v);
+      const parentOpts = variants.length > 1
+        ? `<select class="ab-select-parent" title="设置上游来源方案（绘制血缘箭头）" onchange="setVariantParent(${idx}, this.value)"><option value="">无上游</option>`
+          + variants.filter((_, j) => j !== idx).map(ov => `<option value="${escapeHtml(ov.key)}"${effParent === ov.key ? ' selected' : ''}>← ${escapeHtml(ov.label)}</option>`).join('')
+          + `</select>`
+        : '';
+      const isPreviewingSelf = isPatch && activePatchPreviews[v.patch.parentKey] && activePatchPreviews[v.patch.parentKey].patchKey === v.key;
+      const patchActionBtns = isPatch
+        ? `<button type="button" class="ab-btn apply${isPreviewingSelf ? ' active' : ''}" onclick="togglePatchPreview(${idx})" title="临时替换到原稿对应模块查看上下文搭配，不写盘">${isPreviewingSelf ? '还原原稿' : '套用到原稿'}</button>`
+          + (SERVER_CFG.enabled ? `<button type="button" class="ab-btn merge" onclick="mergePatchVariant(${idx})" title="精准替换原稿对应模块并归档同组碎片（自动备份 .bak）">采纳并合并</button>` : '')
+        : '';
+      const exportDisabledAttr = isPatch ? 'class="ab-btn disabled-patch" title="局部碎片不可直接当作整篇文章导出，请先「采纳并合并」回原稿"' : 'class="ab-btn"';
+      headEl.innerHTML = `
+        <div class="ab-top">
+          <span class="ab-title"><span class="drag-grip">::</span>${escapeHtml(v.label)}${patchBadge}${groupTag}${dirtyTag}<span class="ab-size">${r.size_kb || (new Blob([v.snippet]).size / 1024).toFixed(1)}KB</span></span>
+          <span class="lamp ${lampClass}">${lampText}</span>
+        </div>
+        <div class="decision-row">
+          ${decBtns}
+          ${parentOpts}
+          <button type="button" class="ab-btn" style="margin-left:auto;" onclick="openFocusOverlay(${idx})">逐张看</button>
+        </div>
+        <div class="ab-actions">
+          ${patchActionBtns}
+          <button type="button" class="${copyClass}" onclick="copyVariant(${idx})"${isPatch ? ' title="局部碎片不可直接当作整篇文章发布，请先「采纳并合并」回原稿"' : ''}>${copyLabel}</button>
+          ${dirtyBtns}
+          <button type="button" ${exportDisabledAttr} onclick="downloadVariant(${idx})">导出HTML</button>
+          <button type="button" class="ab-btn" onclick="replayVariant(${idx})">重播</button>
+          ${isPatch ? '' : `<button type="button" class="ab-btn branch" onclick="openBranchComposer(${idx}, this, event)" title="保留原稿，基于此方案衍生新对比稿并连接血缘箭头">衍生</button>`}
+          <button type="button" class="ab-btn danger" onclick="trashVariant(${idx})" title="${SERVER_CFG.enabled ? '移入回收站（可还原或彻底清理）' : '在离线视图中隐藏此方案'}">${SERVER_CFG.enabled ? '移入回收站' : '隐藏'}</button>
+        </div>
+        ${previewBanner}
+        ${serverSyncBadge}
+        ${dataImgBadge}
+        ${issuesHtml}
+      `;
+      applyDecisionClass(idx);
+    }
+
+    function renderAllArtboards() {
+      worldEl.innerHTML = variants.map((v, idx) => {
+        const metaPos = getMeta(v.key).pos;
+        const p = artboardPos[idx] || (metaPos && typeof metaPos.x === 'number' ? metaPos : { x: idx * (currentVp + 64), y: 0 });
+        artboardPos[idx] = p;
+        const isPatch = isPatchVariant(v);
+        const parentIdx = isPatch ? findVariantIdxByKey(v.patch.parentKey) : -1;
+        const parentName = parentIdx >= 0 ? variants[parentIdx].label : (isPatch ? (v.patch.parent || '原稿') : '');
+        const topProse = (FULL_ARTICLE || isPatch) ? '' : '<p class="prose muted">（上方正文上下文占位：确认模块与正文的留白与节奏。）</p>';
+        const botProse = (FULL_ARTICLE || isPatch) ? '' : '<p class="prose muted" style="margin-top:12px;">（下方正文上下文占位：核心文字建议保留真实 HTML。）</p>';
+        const phoneHead = isPatch
+          ? `<div class="patch-strip"><span><strong>局部片段</strong> · ${escapeHtml(v.patch.targetLabel || ('模块 ' + (Number(v.patch.targetIndex || 0) + 1)))}</span><span>← ${escapeHtml(parentName)}</span></div>`
+          : `<header class="wechat-head">
+                <h1 class="wechat-title">${escapeHtml(TITLE)}</h1>
+                <div class="wechat-sub">${escapeHtml(v.label)}${v.group ? ' · ' + escapeHtml(v.group) : ''} · 公众号草稿模拟</div>
+              </header>`;
         return `
-          <section class="variant-col">
-            <div class="variant-bar">
-              <div class="variant-top">
-                <span class="variant-title">${{escapeHtml(v.label)}} · ${{r.size_kb}} KB</span>
-                <span class="lamp ${{lampClass}}">${{lampText}}</span>
-              </div>
-              <div class="variant-actions">
-                <button type="button" class="${{copyClass}}" onclick="copyVariant(${{idx}})">${{copyLabel}}</button>
-                <button type="button" onclick="replayVariant(${{idx}})">重播</button>
-              </div>
-              ${{issuesHtml}}
+          <section class="artboard${isPatch ? ' is-patch' : ''}" id="artboard-${idx}" data-idx="${idx}" data-key="${escapeHtml(v.key)}" style="transform:translate(${p.x}px, ${p.y}px);">
+            <div class="artboard-head" id="ab-head-${idx}" onpointerdown="startArtboardDrag(event, ${idx})" ondblclick="openFocusOverlay(${idx})"></div>
+            <div class="phone-wrap">
+              <main class="phone" id="phone-${idx}" data-idx="${idx}">
+                ${phoneHead}
+                <article class="article-body" style="${isPatch ? 'padding:8px;' : ''}">
+                  ${topProse}
+                  <div id="stage-${idx}" class="stage-host" data-idx="${idx}"></div>
+                  ${botProse}
+                </article>
+                <div class="pin-layer" id="pin-layer-${idx}"></div>
+              </main>
+              <div class="pin-rail" id="pin-rail-${idx}"></div>
             </div>
-            <main class="phone">
-              <header class="wechat-head">
-                <h1 class="wechat-title">{title}</h1>
-                <div class="wechat-sub">${{escapeHtml(v.label)}} · 公众号草稿模拟</div>
-              </header>
-              <article class="article-body">
-                ${{topProse}}
-                <div id="stage-${{idx}}"></div>
-                ${{botProse}}
-              </article>
-            </main>
           </section>
         `;
-      }}).join('');
-      VARIANTS.forEach((_, idx) => mountVariant(idx));
-    }}
+      }).join('');
+      variants.forEach((_, idx) => {
+        renderArtboardBar(idx);
+        mountVariant(idx);
+      });
+      syncGroupFilterOptions();
+      applyFilters();
+      renderPins();
+      renderLineageEdges();
+    }
 
-    const prefs = loadPrefs();
+    function getCleanSectionContainer(doc) {
+      const topSections = Array.from(doc.body.children).filter(el => el.tagName === 'SECTION');
+      if (topSections.length > 1) return { container: doc.body, sections: topSections };
+      if (topSections.length === 1) {
+        const inner = Array.from(topSections[0].children).filter(el => el.tagName === 'SECTION');
+        if (inner.length > 1) return { container: topSections[0], sections: inner };
+      }
+      return { container: doc.body, sections: topSections };
+    }
+
+    function mountVariant(idx) {
+      const stage = document.getElementById('stage-' + idx);
+      if (!stage) return;
+      delete stage.dataset.editHintsReady;
+      if (toolMode === 'sort') {
+        const frag = document.createDocumentFragment();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(variants[idx].snippet, 'text/html');
+        const { sections } = getCleanSectionContainer(doc);
+        if (sections.length <= 1) {
+          stage.innerHTML = variants[idx].snippet;
+          const note = document.createElement('div');
+          note.className = 'ab-notice';
+          note.style.marginTop = '8px';
+          note.textContent = '当前仅识别到 ' + sections.length + ' 个顶层 <section> 模块，无需排序（不拆 SVG 内部节点，防止破坏 SMIL ID 引用）。';
+          stage.appendChild(note);
+          return;
+        }
+        sections.forEach((sec, sIdx) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'sort-block';
+          wrap.draggable = true;
+          wrap.dataset.vidx = String(idx);
+          wrap.dataset.sidx = String(sIdx);
+          const bar = document.createElement('div');
+          bar.className = 'sort-bar';
+          const titleText = (sec.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18) || (sec.querySelector('svg') ? 'SVG 互动模块' : '内容块');
+          bar.innerHTML = `<span>#${sIdx + 1} · ${escapeHtml(titleText)}</span>`
+            + `<span class="sort-bar-btns">`
+            + `<button type="button" ${sIdx === 0 ? 'disabled' : ''} onclick="moveTopSection(${idx}, ${sIdx}, -1)">上移</button>`
+            + `<button type="button" ${sIdx === sections.length - 1 ? 'disabled' : ''} onclick="moveTopSection(${idx}, ${sIdx}, 1)">下移</button>`
+            + `</span>`;
+          wrap.appendChild(bar);
+          const bodyClone = document.createElement('div');
+          bodyClone.innerHTML = sec.outerHTML;
+          wrap.appendChild(bodyClone);
+          wrap.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', JSON.stringify({ vidx: idx, from: sIdx }));
+          });
+          wrap.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            wrap.classList.add('drag-over');
+          });
+          wrap.addEventListener('dragleave', () => wrap.classList.remove('drag-over'));
+          wrap.addEventListener('drop', (e) => {
+            e.preventDefault();
+            wrap.classList.remove('drag-over');
+            try {
+              const payload = JSON.parse(e.dataTransfer.getData('text/plain') || '{}');
+              if (payload.vidx === idx && typeof payload.from === 'number' && payload.from !== sIdx) {
+                reorderTopSection(idx, payload.from, sIdx);
+              }
+            } catch (err) {}
+          });
+          frag.appendChild(wrap);
+        });
+        stage.replaceChildren(frag);
+        return;
+      }
+      const v = variants[idx];
+      let htmlToMount = v.snippet;
+      const activePv = getActivePreviewForParent(v.key);
+      if (activePv && variants[activePv.patchIdx]) {
+        const doc = new DOMParser().parseFromString(v.snippet, 'text/html');
+        const modules = getPatchModuleList(doc.body);
+        const tIdx = Number(activePv.targetIndex || 0);
+        if (modules[tIdx]) {
+          const pDoc = new DOMParser().parseFromString(stripPatchComment(variants[activePv.patchIdx].snippet), 'text/html');
+          const pNodes = Array.from(pDoc.body.children);
+          if (pNodes.length === 1) modules[tIdx].replaceWith(pNodes[0]);
+          else if (pNodes.length > 1) modules[tIdx].replaceWith(...pNodes);
+          htmlToMount = doc.body.innerHTML;
+        }
+      }
+      stage.innerHTML = htmlToMount;
+      if (toolMode === 'edit') attachEditVisualHints(stage);
+    }
+
+    function attachEditVisualHints(stage) {
+      stage.querySelectorAll('h1,h2,h3,h4,p,span,div,text,tspan,a,li,strong').forEach(el => {
+        const hasOwnText = Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 0);
+        if (hasOwnText) el.setAttribute('data-editable-hover', '1');
+      });
+      stage.dataset.editHintsReady = '1';
+    }
+
+    function markVariantDirty(idx, newSnippet, msg) {
+      const v = variants[idx];
+      v.snippet = newSnippet;
+      v.dirty = true;
+      v.editCount += 1;
+      v.localDataImages = countDataImages(newSnippet);
+      renderArtboardBar(idx);
+      mountVariant(idx);
+      if (msg) showToast(msg);
+    }
+
+    function moveTopSection(idx, sIdx, delta) {
+      reorderTopSection(idx, sIdx, sIdx + delta);
+    }
+    function reorderTopSection(idx, from, to) {
+      const doc = new DOMParser().parseFromString(variants[idx].snippet, 'text/html');
+      const { container, sections } = getCleanSectionContainer(doc);
+      if (from < 0 || to < 0 || from >= sections.length || to >= sections.length || from === to) return;
+      const moved = sections[from];
+      const target = sections[to];
+      if (from < to) container.insertBefore(moved, target.nextSibling);
+      else container.insertBefore(moved, target);
+      markVariantDirty(idx, doc.body.innerHTML, '已调整顶层模块顺序');
+    }
+
+    function resetVariant(idx) {
+      const v = variants[idx];
+      v.snippet = v.origSnippet;
+      v.dirty = false;
+      v.editCount = 0;
+      v.pendingServerSnippet = null;
+      v.localDataImages = countDataImages(v.snippet);
+      renderArtboardBar(idx);
+      mountVariant(idx);
+      showToast('已还原「' + v.label + '」');
+    }
+    function acceptServerUpdate(idx) {
+      const v = variants[idx];
+      if (v.pendingServerSnippet === null) return;
+      v.snippet = v.pendingServerSnippet;
+      v.origSnippet = v.pendingServerSnippet;
+      v.pendingServerSnippet = null;
+      v.dirty = false;
+      v.editCount = 0;
+      v.localDataImages = countDataImages(v.snippet);
+      renderArtboardBar(idx);
+      mountVariant(idx);
+      showToast('已加载磁盘最新版本');
+    }
+
+    /* ---------- Inline Text Edit (DOM path mapped to clean snippet) ---------- */
+    function getElementPath(root, target) {
+      const path = [];
+      let cur = target;
+      while (cur && cur !== root) {
+        const parent = cur.parentNode;
+        if (!parent) return null;
+        const index = Array.from(parent.children).indexOf(cur);
+        if (index < 0) return null;
+        path.unshift(index);
+        cur = parent;
+      }
+      return cur === root ? path : null;
+    }
+    function resolveElementPath(root, path) {
+      let cur = root;
+      for (const i of path) {
+        if (!cur || !cur.children || !cur.children[i]) return null;
+        cur = cur.children[i];
+      }
+      return cur;
+    }
+
+    document.addEventListener('dblclick', (e) => {
+      if (toolMode !== 'edit') return;
+      const stage = e.target.closest && e.target.closest('.stage-host');
+      if (!stage) return;
+      const idx = Number(stage.dataset.idx);
+      const target = e.target;
+      const hasDirectText = Array.from(target.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 0);
+      if (!hasDirectText && !['TEXT', 'TSPAN'].includes(target.tagName.toUpperCase())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const path = getElementPath(stage, target);
+      if (!path) return;
+      const origText = target.textContent;
+      textEditDraft = { idx, path, origText, tag: target.tagName.toLowerCase() };
+      const pop = document.getElementById('text-popover');
+      document.getElementById('tp-target').textContent = `${variants[idx].label} · <${textEditDraft.tag}>`;
+      const input = document.getElementById('tp-input');
+      input.value = origText;
+      pop.style.left = Math.min(window.innerWidth - 336, Math.max(12, e.clientX + 10)) + 'px';
+      pop.style.top = Math.min(window.innerHeight - 190, Math.max(72, e.clientY - 10)) + 'px';
+      pop.classList.add('open');
+      setTimeout(() => input.focus(), 20);
+    }, true);
+
+    function closeTextPopover() {
+      document.getElementById('text-popover').classList.remove('open');
+      textEditDraft = null;
+    }
+    function applyTextEdit() {
+      if (!textEditDraft) return;
+      const nextText = document.getElementById('tp-input').value;
+      const { idx, path } = textEditDraft;
+      const doc = new DOMParser().parseFromString(variants[idx].snippet, 'text/html');
+      const node = resolveElementPath(doc.body, path);
+      if (!node) {
+        showToast('未匹配到源码节点，建议通过批注让 AI 修改');
+        closeTextPopover();
+        return;
+      }
+      // Update first non-empty text node if nested children exist, otherwise textContent
+      if (node.children && node.children.length > 0) {
+        const tn = Array.from(node.childNodes).find(n => n.nodeType === 3 && n.textContent.trim().length > 0);
+        if (tn) tn.textContent = nextText;
+        else node.textContent = nextText;
+      } else {
+        node.textContent = nextText;
+      }
+      markVariantDirty(idx, doc.body.innerHTML, '已更新文字（纯净源码同步更新）');
+      closeTextPopover();
+    }
+    document.getElementById('tp-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); applyTextEdit(); }
+      if (e.key === 'Escape') closeTextPopover();
+    });
+
+    /* ---------- Local Image Drag-and-Drop Replacement (Preview Only) ---------- */
+    let activeDropEl = null;
+    document.addEventListener('dragover', (e) => {
+      const stage = e.target.closest && e.target.closest('.stage-host');
+      if (!stage) return;
+      const hasFile = e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+      if (!hasFile) return;
+      e.preventDefault();
+      const img = e.target.closest('img, image');
+      if (activeDropEl && activeDropEl !== img) activeDropEl.classList.remove('drop-target-active');
+      if (img) { img.classList.add('drop-target-active'); activeDropEl = img; }
+    });
+    document.addEventListener('dragleave', (e) => {
+      if (activeDropEl && e.target === activeDropEl) {
+        activeDropEl.classList.remove('drop-target-active');
+        activeDropEl = null;
+      }
+    });
+    document.addEventListener('drop', async (e) => {
+      const stage = e.target.closest && e.target.closest('.stage-host');
+      if (!stage) return;
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      e.preventDefault();
+      if (activeDropEl) { activeDropEl.classList.remove('drop-target-active'); activeDropEl = null; }
+      const img = e.target.closest('img, image');
+      if (!img) {
+        showToast('请把图片直接拖到目标 <img> 或 SVG <image> 上');
+        return;
+      }
+      const idx = Number(stage.dataset.idx);
+      const path = getElementPath(stage, img);
+      if (!path) return;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const doc = new DOMParser().parseFromString(variants[idx].snippet, 'text/html');
+      const targetNode = resolveElementPath(doc.body, path);
+      if (!targetNode) {
+        showToast('未匹配到源码中的图片节点');
+        return;
+      }
+      if (targetNode.tagName.toLowerCase() === 'img') targetNode.setAttribute('src', String(dataUrl));
+      else {
+        targetNode.setAttribute('href', String(dataUrl));
+        targetNode.removeAttribute('xlink:href');
+      }
+      let extraMsg = '';
+      if (SERVER_CFG.enabled) {
+        try {
+          const resp = await fetch('/api/upload-asset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, dataUrl })
+          });
+          const saved = await resp.json();
+          if (saved && saved.ok) extraMsg = '（原图已存至 ' + saved.savedPath + '）';
+        } catch (err) {}
+      }
+      markVariantDirty(idx, doc.body.innerHTML, '已替换预览图' + extraMsg + '；发布前请替换为图床/素材库 URL');
+    });
+
+    /* ---------- Copy / Download / Save Back ---------- */
+    async function copyVariant(idx) {
+      const v = variants[idx];
+      if (isPatchVariant(v)) {
+        showToast('局部碎片不可直接当作整篇文章复制，请先点「采纳并合并」回原稿', 3200);
+        return;
+      }
+      if ((v.report && v.report.error_count > 0)) {
+        if (!window.confirm('当前方案有 ' + v.report.error_count + ' 项微信白名单错误，仍要复制吗？')) return;
+      }
+      if (v.localDataImages > 0) {
+        if (!window.confirm('检测到 ' + v.localDataImages + ' 张本地 data: 预览图（公众号草稿箱会过滤）。仍要复制吗？')) return;
+      }
+      const raw = v.snippet;
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({
+            'text/html': new Blob([raw], { type: 'text/html' }),
+            'text/plain': new Blob([raw], { type: 'text/plain' })
+          })]);
+          showToast('已复制「' + v.label + '」纯净富文本');
+          return;
+        }
+      } catch (e) {}
+      const tmp = document.createElement('div');
+      tmp.style.position = 'fixed'; tmp.style.left = '-9999px'; tmp.innerHTML = raw;
+      document.body.appendChild(tmp);
+      const range = document.createRange(); range.selectNodeContents(tmp);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      document.execCommand('copy'); sel.removeAllRanges(); document.body.removeChild(tmp);
+      showToast('已复制「' + v.label + '」纯净富文本（兼容模式）');
+    }
+    function downloadVariant(idx) {
+      const v = variants[idx];
+      if (isPatchVariant(v)) {
+        showToast('局部碎片不可直接当作整篇文章导出，请先点「采纳并合并」回原稿', 3200);
+        return;
+      }
+      const blob = new Blob([v.snippet], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const base = (v.file.split('/').pop() || ('variant-' + (idx + 1))).replace(/\.[^.]+$/, '');
+      a.download = base + (v.dirty ? '-edited' : '') + '.html';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('已导出纯净 HTML');
+    }
+    async function saveVariantToDisk(idx) {
+      if (!SERVER_CFG.enabled) return;
+      const v = variants[idx];
+      if (!window.confirm('将当前修改写回源文件（自动生成 .bak 备份）？\n' + v.file)) return;
+      try {
+        const resp = await fetch('/api/save-variant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: v.file, snippet: v.snippet, expectedSha: v.sha || '' })
+        });
+        const res = await resp.json();
+        if (resp.status === 409) {
+          v.pendingServerSnippet = res.snippet || null;
+          if (res.diskSha) v.sha = res.diskSha;
+          if (res.report) v.report = res.report;
+          renderArtboardBar(idx);
+          showToast('冲突拦截：磁盘文件已被外部修改，请点「加载最新」或核对后再保存', 4200);
+          return;
+        }
+        if (!resp.ok || !res.ok) throw new Error(res.error || '写回失败');
+        v.origSnippet = v.snippet;
+        v.dirty = false;
+        v.editCount = 0;
+        v.report = res.report;
+        if (res.sha) v.sha = res.sha;
+        if (res.version) serverVersion = res.version;
+        renderArtboardBar(idx);
+        showToast('已写回源文件（备份：' + (res.backup || '已创建') + '）');
+      } catch (err) {
+        showToast('写回失败：' + err.message);
+      }
+    }
+
+    /* ---------- Annotations (Local + Live Wake Bridge) ---------- */
+    const commentHoverBoxEl = document.getElementById('comment-hover-box');
+    const commentHoverLabelEl = document.getElementById('comment-hover-label');
+
+    function hideCommentHover() {
+      if (commentHoverBoxEl) {
+        commentHoverBoxEl.style.display = 'none';
+        commentHoverBoxEl.classList.remove('is-region');
+      }
+      if (commentHoverLabelEl) commentHoverLabelEl.style.display = 'none';
+    }
+
+    function showCommentHoverBox(rect, label, isRegion = false, anchorX = null, anchorY = null) {
+      if (!commentHoverBoxEl || !commentHoverLabelEl || !rect) return;
+      const w = Math.max(2, rect.width);
+      const h = Math.max(2, rect.height);
+      commentHoverBoxEl.style.left = rect.left + 'px';
+      commentHoverBoxEl.style.top = rect.top + 'px';
+      commentHoverBoxEl.style.width = w + 'px';
+      commentHoverBoxEl.style.height = h + 'px';
+      commentHoverBoxEl.classList.toggle('is-region', isRegion);
+      commentHoverBoxEl.style.display = 'block';
+      if (label) {
+        commentHoverLabelEl.textContent = label;
+        commentHoverLabelEl.style.display = 'block';
+        const lw = Math.min(360, commentHoverLabelEl.offsetWidth || 200);
+        const lh = commentHoverLabelEl.offsetHeight || 24;
+        const baseX = anchorX !== null ? anchorX + 12 : rect.left;
+        const baseY = anchorY !== null ? anchorY - lh - 10 : rect.top - lh - 6;
+        const left = Math.min(window.innerWidth - lw - 10, Math.max(10, baseX));
+        const top = baseY < 56 ? Math.min(window.innerHeight - lh - 10, (anchorY !== null ? anchorY + 16 : rect.bottom + 6)) : baseY;
+        commentHoverLabelEl.style.left = left + 'px';
+        commentHoverLabelEl.style.top = top + 'px';
+      } else {
+        commentHoverLabelEl.style.display = 'none';
+      }
+    }
+
+    function extractFileName(rawUrl) {
+      if (!rawUrl) return '';
+      if (/^data:image\//i.test(rawUrl)) return '内嵌图';
+      const clean = rawUrl.split('?')[0].split('#')[0];
+      const parts = clean.split('/').filter(Boolean);
+      return parts.length ? parts[parts.length - 1].slice(0, 28) : clean.slice(0, 28);
+    }
+
+    function isOverlayMaskEl(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const cs = window.getComputedStyle(el);
+      const op = parseFloat(cs.opacity);
+      if (!Number.isNaN(op) && op === 0) return true;
+      const tag = (el.tagName || '').toLowerCase();
+      if (['rect', 'path', 'circle', 'ellipse', 'polygon'].includes(tag)) {
+        const fo = parseFloat(el.getAttribute('fill-opacity') ?? cs.fillOpacity ?? '1');
+        const fill = (el.getAttribute('fill') || cs.fill || '').trim().toLowerCase();
+        const stroke = (el.getAttribute('stroke') || cs.stroke || 'none').trim().toLowerCase();
+        const zeroFill = fo === 0 || fill === 'none' || fill === 'transparent' || /rgba?\([^)]*,\s*0(?:\.0+)?\s*\)/.test(fill);
+        const zeroStroke = stroke === 'none' || stroke === 'transparent' || parseFloat(cs.strokeWidth || '0') === 0;
+        if (zeroFill && zeroStroke) return true;
+      }
+      return false;
+    }
+
+    function getModuleLabel(el, phone) {
+      if (!el || !phone) return '';
+      const head = el.closest && el.closest('.wechat-head');
+      if (head && phone.contains(head)) return '页头';
+      const stage = phone.querySelector('.stage-host');
+      if (!stage || !stage.contains(el)) return '正文上下文';
+      const topSections = Array.from(stage.children).filter(n => n.tagName === 'SECTION');
+      let list = topSections;
+      if (topSections.length === 1) {
+        const inner = Array.from(topSections[0].children).filter(n => n.tagName === 'SECTION');
+        if (inner.length > 1) list = inner;
+      }
+      if (!list.length) list = Array.from(stage.children);
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] === el || list[i].contains(el)) return `第 ${i + 1} 模块`;
+      }
+      return '';
+    }
+
+    function describeTarget(el, phone) {
+      if (!el || !phone) return '画板区域';
+      const tag = (el.tagName || '').toLowerCase();
+      const mod = getModuleLabel(el, phone);
+      const idPart = el.id && !/^((stage|phone|pin-layer)-)/.test(el.id) ? ` #${el.id}` : '';
+      let core = '';
+      if (tag === 'img' || tag === 'image') {
+        const src = el.getAttribute('src') || el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+        const fn = extractFileName(src);
+        core = `图片${fn ? ' ' + fn : ''}${idPart}`;
+      } else if (isOverlayMaskEl(el)) {
+        core = `透明热区 <${tag}>${idPart}`;
+      } else if (tag === 'text' || tag === 'tspan') {
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+        core = `文字${txt ? ' "' + txt + '"' : ''}${idPart}`;
+      } else if (el.closest && el.closest('svg')) {
+        const txt = tag === 'svg' ? '' : (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18);
+        core = (tag === 'svg' ? 'SVG 画幅' : `图形 <${tag}>`) + (txt ? ` "${txt}"` : '') + idPart;
+      } else {
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+        const tagMap = { h1: '标题', h2: '标题', h3: '标题', p: '段落', span: '文字', a: '链接', section: '区块', div: '区块' };
+        core = (tagMap[tag] || `<${tag}>`) + (txt ? ` "${txt}"` : '') + idPart;
+      }
+      return mod ? `${mod} · ${core}` : core;
+    }
+
+    function getLayerStack(clientX, clientY, phone) {
+      const raw = document.elementsFromPoint(clientX, clientY);
+      const out = [];
+      const seen = new Set();
+      for (const el of raw) {
+        if (!el || el.nodeType !== 1 || seen.has(el)) continue;
+        if (el === phone || !phone.contains(el)) continue;
+        if (el.closest('.pin-layer')) continue;
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag === 'defs' || tag === 'animate' || tag === 'animatetransform' || tag === 'set') continue;
+        seen.add(el);
+        out.push(el);
+      }
+      const visible = [];
+      const masks = [];
+      const wrappers = [];
+      for (const el of out) {
+        const tag = (el.tagName || '').toLowerCase();
+        if (isOverlayMaskEl(el)) masks.push(el);
+        else if (['g', 'svg', 'section', 'article', 'div'].includes(tag) && !el.id) wrappers.push(el);
+        else visible.push(el);
+      }
+      return [...visible, ...wrappers, ...masks];
+    }
+
+    function formatLayerLabel(el, phone, idx, total) {
+      const base = describeTarget(el, phone);
+      return total > 1 ? `${base} · 层 ${idx + 1}/${total} (Tab 切换)` : base;
+    }
+
+    function cycleCommentLayer(delta = 1) {
+      if (pendingPinDraft && Array.isArray(pendingPinDraft._layers) && pendingPinDraft._layers.length > 1) {
+        const total = pendingPinDraft._layers.length;
+        pendingPinDraft._layerIdx = (pendingPinDraft._layerIdx + delta + total) % total;
+        const el = pendingPinDraft._layers[pendingPinDraft._layerIdx];
+        pendingPinDraft._el = el;
+        pendingPinDraft.targetSummary = describeTarget(el, pendingPinDraft._phone);
+        document.getElementById('cp-target').textContent =
+          `${formatLayerLabel(el, pendingPinDraft._phone, pendingPinDraft._layerIdx, total)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`;
+        syncDraftHoverBox();
+        return true;
+      }
+      if (!pendingPinDraft && hoverPhone && hoverLayers.length > 1) {
+        hoverLayerIdx = (hoverLayerIdx + delta + hoverLayers.length) % hoverLayers.length;
+        const el = hoverLayers[hoverLayerIdx];
+        showCommentHoverBox(
+          el.getBoundingClientRect(),
+          formatLayerLabel(el, hoverPhone, hoverLayerIdx, hoverLayers.length),
+          false,
+          hoverPt.x,
+          hoverPt.y
+        );
+        return true;
+      }
+      return false;
+    }
+
+    function clearDraftVisuals() {
+      document.querySelectorAll('.pin-layer .draft-pin, .pin-layer .pin-region.draft').forEach(n => n.remove());
+    }
+
+    function renderDraftVisuals() {
+      clearDraftVisuals();
+      if (!pendingPinDraft) return;
+      const layer = document.getElementById('pin-layer-' + pendingPinDraft.variantIndex);
+      if (!layer) return;
+      if (pendingPinDraft.region && pendingPinDraft.region.wPct > 0 && pendingPinDraft.region.hPct > 0) {
+        const r = pendingPinDraft.region;
+        const box = document.createElement('div');
+        box.className = 'pin-region draft';
+        box.style.left = r.xPct + '%';
+        box.style.top = r.yPct + '%';
+        box.style.width = r.wPct + '%';
+        box.style.height = r.hPct + '%';
+        layer.appendChild(box);
+      }
+      const dot = document.createElement('div');
+      dot.className = 'draft-pin';
+      dot.style.left = pendingPinDraft.xPct + '%';
+      dot.style.top = pendingPinDraft.yPct + '%';
+      layer.appendChild(dot);
+    }
+
+    function syncDraftHoverBox() {
+      if (!pendingPinDraft || pendingPinDraft.region) {
+        if (pendingPinDraft && pendingPinDraft.region) hideCommentHover();
+        return;
+      }
+      if (pendingPinDraft._el && document.contains(pendingPinDraft._el)) {
+        const total = pendingPinDraft._layers ? pendingPinDraft._layers.length : 1;
+        const lIdx = pendingPinDraft._layerIdx || 0;
+        showCommentHoverBox(
+          pendingPinDraft._el.getBoundingClientRect(),
+          total > 1 ? formatLayerLabel(pendingPinDraft._el, pendingPinDraft._phone, lIdx, total) : pendingPinDraft.targetSummary,
+          false
+        );
+      }
+    }
+
+    function describeRegionContents(phone, boxRect) {
+      const boxArea = Math.max(1, (boxRect.right - boxRect.left) * (boxRect.bottom - boxRect.top));
+      const matched = [];
+      const seen = new Set();
+      const shapeTags = new Set(['circle', 'ellipse', 'rect', 'path', 'polygon']);
+      const candidates = phone.querySelectorAll('img, image, text, h1, h2, h3, p, circle, ellipse, rect, path, polygon');
+      for (const el of candidates) {
+        if (isOverlayMaskEl(el)) continue;
+        const er = el.getBoundingClientRect();
+        if (er.width < 2 || er.height < 2) continue;
+        const overlaps = er.left < boxRect.right && er.right > boxRect.left && er.top < boxRect.bottom && er.bottom > boxRect.top;
+        if (!overlaps) continue;
+        const tag = (el.tagName || '').toLowerCase();
+        const erArea = er.width * er.height;
+        const isShape = shapeTags.has(tag);
+        if (isShape) {
+          const svg = el.closest('svg');
+          if (svg) {
+            const sr = svg.getBoundingClientRect();
+            if (sr.width > 0 && sr.height > 0 && erArea >= sr.width * sr.height * 0.8) continue;
+          }
+          if (erArea > boxArea * 6) continue;
+        }
+        const idPart = el.id && !/^((stage|phone|pin-layer)-)/.test(el.id) ? ` #${el.id}` : '';
+        let brief = '';
+        if (tag === 'img' || tag === 'image') {
+          const src = el.getAttribute('src') || el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+          brief = '图 ' + (extractFileName(src) || 'image');
+        } else if (isShape) {
+          const cs = window.getComputedStyle(el);
+          const fo = parseFloat(el.getAttribute('fill-opacity') ?? cs.fillOpacity ?? '1');
+          const fill = (el.getAttribute('fill') || cs.fill || '').trim().toLowerCase();
+          const hasFill = fo > 0 && fill !== 'none' && fill !== 'transparent' && !/rgba?\([^)]*,\s*0(?:\.0+)?\s*\)/.test(fill);
+          const name = (tag === 'circle' || tag === 'ellipse')
+            ? (hasFill ? '圆点' : '圆环')
+            : '图形';
+          brief = `${name} <${tag}>${idPart}`;
+        } else {
+          const txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+          if (txt) brief = `"${txt}"`;
+        }
+        if (!brief || seen.has(brief)) continue;
+        seen.add(brief);
+        const contained = er.left >= boxRect.left - 2 && er.right <= boxRect.right + 2 && er.top >= boxRect.top - 2 && er.bottom <= boxRect.bottom + 2;
+        const score = contained ? 0 : (isShape ? 2 : 1);
+        matched.push({ brief, score, area: erArea });
+      }
+      matched.sort((a, b) => a.score - b.score || a.area - b.area);
+      const hits = matched.slice(0, 3).map(m => m.brief);
+      const centerEl = document.elementFromPoint((boxRect.left + boxRect.right) / 2, (boxRect.top + boxRect.bottom) / 2);
+      const mod = (centerEl && phone.contains(centerEl)) ? getModuleLabel(centerEl, phone) : '';
+      return `区域框选${mod ? ' · ' + mod : ''}${hits.length ? '（含: ' + hits.join('、') + '）' : ''}`;
+    }
+
+    let cpMode = 'edit';
+    let cpBranchCount = 3;
+    let cpBranchScope = 'patch';
+    const SEND_NOW_KEY = 'wxsvg_send_now_pref';
+    let cpSendNow = loadJson(SEND_NOW_KEY, false) === true;
+
+    function isCommentQueued(c) {
+      return c && c.status !== 'resolved' && c.delivery !== 'sent';
+    }
+
+    function setSendNowPref(checked) {
+      cpSendNow = Boolean(checked);
+      saveJson(SEND_NOW_KEY, cpSendNow);
+      syncCommentModeUI();
+      const input = document.getElementById('cp-input');
+      if (input) input.focus();
+    }
+
+    function syncCommentModeUI() {
+      const isBranch = cpMode === 'branch';
+      const isPatchScope = cpBranchScope === 'patch';
+      const sendNow = SERVER_CFG.enabled && cpSendNow;
+      document.querySelectorAll('#cp-mode-row [data-mode]').forEach(btn => {
+        const active = btn.dataset.mode === cpMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const scopeSeg = document.getElementById('cp-scope-seg');
+      if (scopeSeg) scopeSeg.style.display = isBranch ? 'inline-flex' : 'none';
+      document.querySelectorAll('#cp-scope-seg [data-scope]').forEach(btn => {
+        const active = btn.dataset.scope === cpBranchScope;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const countSeg = document.getElementById('cp-count-seg');
+      if (countSeg) countSeg.style.display = isBranch ? 'inline-flex' : 'none';
+      document.querySelectorAll('#cp-count-seg [data-count]').forEach(btn => {
+        const active = Number(btn.dataset.count) === cpBranchCount;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const sendWrap = document.getElementById('cp-send-now-wrap');
+      const sendCb = document.getElementById('cp-send-now');
+      if (sendWrap) sendWrap.style.display = SERVER_CFG.enabled ? 'inline-flex' : 'none';
+      if (sendCb) sendCb.checked = cpSendNow;
+      const input = document.getElementById('cp-input');
+      const hint = document.getElementById('cp-hint');
+      const submit = document.getElementById('cp-submit');
+      const hasLayers = pendingPinDraft && pendingPinDraft._layers && pendingPinDraft._layers.length > 1;
+      const layerPrefix = hasLayers ? 'Tab 换层 · ' : '';
+      if (input) {
+        input.placeholder = isBranch
+          ? (isPatchScope
+              ? (sendNow ? '只衍生这一小块模块的对比版，Enter 立即发送' : '只衍生这一小块模块的对比版，Enter 暂存待发')
+              : (sendNow ? '描述整版对比方向，Enter 立即衍生' : '描述整版对比方向，Enter 暂存待发'))
+          : (sendNow ? '输入修改意见，Enter 立即发给 AI（Shift+Enter 换行）' : '输入修改意见，Enter 暂存待发（攒完点抽屉「发给 AI」）');
+      }
+      if (hint) {
+        if (isBranch) {
+          hint.textContent = SERVER_CFG.enabled
+            ? `${layerPrefix}${isPatchScope ? `生成 ${cpBranchCount} 张局部碎片（可预览+合并）` : `保留原稿，生成 ${cpBranchCount} 整版并连血缘`}${sendNow ? ' · 立即唤醒 AI' : ' · 暂存后统一发给 AI'}`
+            : `标记衍生 ${cpBranchCount} 版${isPatchScope ? '（局部碎片）' : '（整版）'}`;
+        } else {
+          hint.textContent = SERVER_CFG.enabled
+            ? (sendNow ? `${layerPrefix}Enter 直发并唤醒 AI` : `${layerPrefix}Enter 暂存批注，攒完在抽屉点「发给 AI」`)
+            : `${layerPrefix}Enter 保存到本地（可复制 Markdown）`;
+        }
+      }
+      if (submit) {
+        submit.textContent = isBranch
+          ? (SERVER_CFG.enabled ? (sendNow ? '衍生发送' : '暂存衍生') : '保存衍生')
+          : (SERVER_CFG.enabled ? (sendNow ? '发给 AI' : '暂存批注') : '保存');
+      }
+    }
+
+    function setCommentMode(mode) {
+      cpMode = mode === 'branch' ? 'branch' : 'edit';
+      syncCommentModeUI();
+      const input = document.getElementById('cp-input');
+      if (input) input.focus();
+    }
+
+    function setBranchScope(scope) {
+      cpBranchScope = scope === 'full' ? 'full' : 'patch';
+      syncCommentModeUI();
+      const input = document.getElementById('cp-input');
+      if (input) input.focus();
+    }
+
+    function setBranchCount(n) {
+      cpBranchCount = Number(n) === 2 ? 2 : 3;
+      syncCommentModeUI();
+      const input = document.getElementById('cp-input');
+      if (input) input.focus();
+    }
+
+    function openBranchComposer(idx, btnEl, ev) {
+      if (ev) ev.stopPropagation();
+      const phone = document.querySelector(`.phone[data-idx="${idx}"]`);
+      if (!phone || !variants[idx]) return;
+      const rect = btnEl ? btnEl.getBoundingClientRect() : phone.getBoundingClientRect();
+      openCommentComposer(idx, phone, 92, 6, '整张画板', rect.left, rect.bottom + 8, {
+        mode: 'branch',
+        branchCount: 3,
+        branchScope: 'full',
+        wholeCard: true
+      });
+    }
+
+    function openCommentComposer(idx, phone, xPct, yPct, targetSummary, clientX, clientY, extras = {}) {
+      pendingPinDraft = {
+        variantIndex: idx,
+        variantLabel: variants[idx].label,
+        sourceFile: variants[idx].file,
+        xPct: Math.min(99, Math.max(1, xPct)),
+        yPct: Math.min(99, Math.max(1, yPct)),
+        targetSummary,
+        region: extras.region || null,
+        wholeCard: Boolean(extras.wholeCard),
+        _el: extras.el || null,
+        _phone: phone,
+        _layers: extras.layers || [],
+        _layerIdx: extras.layerIdx || 0
+      };
+      cpMode = extras.mode === 'branch' ? 'branch' : 'edit';
+      cpBranchCount = Number(extras.branchCount) === 2 ? 2 : 3;
+      cpBranchScope = extras.branchScope === 'full' ? 'full' : (extras.wholeCard ? 'full' : 'patch');
+      const pop = document.getElementById('comment-popover');
+      document.getElementById('cp-title').textContent = extras.wholeCard
+        ? `衍生新方案 · ${variants[idx].label}`
+        : `${extras.region ? '区域批注' : '新增批注'} · ${variants[idx].label}`;
+      const subLabel = extras.wholeCard
+        ? '整张画板 · 保留原稿并衍生对比稿（自动连血缘）'
+        : (extras.region
+            ? `${targetSummary} (${extras.region.wPct}%×${extras.region.hPct}%)`
+            : (pendingPinDraft._layers.length > 1
+                ? `${formatLayerLabel(pendingPinDraft._el, phone, pendingPinDraft._layerIdx, pendingPinDraft._layers.length)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`
+                : `${targetSummary} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`));
+      document.getElementById('cp-target').textContent = subLabel;
+      syncCommentModeUI();
+      const input = document.getElementById('cp-input');
+      input.value = '';
+      pop.style.left = Math.min(window.innerWidth - 336, Math.max(12, clientX + 14)) + 'px';
+      pop.style.top = Math.min(window.innerHeight - 252, Math.max(72, clientY - 12)) + 'px';
+      pop.classList.add('open');
+      renderDraftVisuals();
+      if (extras.region || extras.wholeCard) hideCommentHover();
+      else syncDraftHoverBox();
+      setTimeout(() => input.focus(), 20);
+    }
+
+    window.addEventListener('pointermove', (e) => {
+      if (toolMode !== 'comment') return;
+      if (boxDrag) {
+        const dx = e.clientX - boxDrag.startX;
+        const dy = e.clientY - boxDrag.startY;
+        boxDrag.curX = e.clientX;
+        boxDrag.curY = e.clientY;
+        if (!boxDrag.moved && Math.hypot(dx, dy) >= 6) boxDrag.moved = true;
+        if (boxDrag.moved) {
+          const r = boxDrag.rect;
+          const x1 = Math.max(r.left, Math.min(r.right, Math.min(boxDrag.startX, boxDrag.curX)));
+          const y1 = Math.max(r.top, Math.min(r.bottom, Math.min(boxDrag.startY, boxDrag.curY)));
+          const x2 = Math.max(r.left, Math.min(r.right, Math.max(boxDrag.startX, boxDrag.curX)));
+          const y2 = Math.max(r.top, Math.min(r.bottom, Math.max(boxDrag.startY, boxDrag.curY)));
+          showCommentHoverBox(
+            { left: x1, top: y1, width: x2 - x1, height: y2 - y1, right: x2, bottom: y2 },
+            `框选区域 · ${Math.round(x2 - x1)}×${Math.round(y2 - y1)} px · 松开写批注`,
+            true,
+            x2,
+            y2
+          );
+        }
+        return;
+      }
+      if (pendingPinDraft || spaceDown) return;
+      const inChrome = e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .pin');
+      const phone = !inChrome && e.target.closest && e.target.closest('.phone');
+      if (!phone) {
+        hoverPhone = null;
+        hoverLayers = [];
+        hideCommentHover();
+        return;
+      }
+      const movedFar = Math.hypot(e.clientX - hoverPt.x, e.clientY - hoverPt.y) > 4;
+      hoverPt = { x: e.clientX, y: e.clientY };
+      if (phone !== hoverPhone || movedFar) {
+        hoverPhone = phone;
+        hoverLayers = getLayerStack(e.clientX, e.clientY, phone);
+        hoverLayerIdx = 0;
+      }
+      const el = hoverLayers[hoverLayerIdx];
+      if (!el) {
+        hideCommentHover();
+        return;
+      }
+      showCommentHoverBox(
+        el.getBoundingClientRect(),
+        formatLayerLabel(el, phone, hoverLayerIdx, hoverLayers.length),
+        false,
+        e.clientX,
+        e.clientY
+      );
+    }, true);
+
+    document.addEventListener('pointerdown', (e) => {
+      if (toolMode !== 'comment' || e.button !== 0 || spaceDown) return;
+      if (e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .pin')) return;
+      const phone = e.target.closest && e.target.closest('.phone');
+      if (!phone) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const layers = getLayerStack(e.clientX, e.clientY, phone);
+      const useIdx = (phone === hoverPhone && hoverLayers.length === layers.length && hoverLayerIdx < layers.length)
+        ? hoverLayerIdx : 0;
+      boxDrag = {
+        phone,
+        idx: Number(phone.dataset.idx),
+        rect: phone.getBoundingClientRect(),
+        startX: e.clientX,
+        startY: e.clientY,
+        curX: e.clientX,
+        curY: e.clientY,
+        moved: false,
+        layers,
+        layerIdx: useIdx
+      };
+    }, true);
+
+    window.addEventListener('pointerup', (e) => {
+      if (!boxDrag) return;
+      const d = boxDrag;
+      boxDrag = null;
+      suppressNextCommentClick = true;
+      setTimeout(() => { suppressNextCommentClick = false; }, 0);
+      const r = d.rect;
+      if (d.moved) {
+        const x1 = Math.max(r.left, Math.min(r.right, Math.min(d.startX, d.curX)));
+        const y1 = Math.max(r.top, Math.min(r.bottom, Math.min(d.startY, d.curY)));
+        const x2 = Math.max(r.left, Math.min(r.right, Math.max(d.startX, d.curX)));
+        const y2 = Math.max(r.top, Math.min(r.bottom, Math.max(d.startY, d.curY)));
+        if (x2 - x1 >= 6 && y2 - y1 >= 6) {
+          const region = {
+            xPct: Number((((x1 - r.left) / Math.max(1, r.width)) * 100).toFixed(2)),
+            yPct: Number((((y1 - r.top) / Math.max(1, r.height)) * 100).toFixed(2)),
+            wPct: Number((((x2 - x1) / Math.max(1, r.width)) * 100).toFixed(2)),
+            hPct: Number((((y2 - y1) / Math.max(1, r.height)) * 100).toFixed(2))
+          };
+          const summary = describeRegionContents(d.phone, { left: x1, top: y1, right: x2, bottom: y2 });
+          openCommentComposer(d.idx, d.phone, region.xPct, region.yPct, summary, x2, y1, { region });
+          return;
+        }
+      }
+      const xPct = Number((((d.startX - r.left) / Math.max(1, r.width)) * 100).toFixed(2));
+      const yPct = Number((((d.startY - r.top) / Math.max(1, r.height)) * 100).toFixed(2));
+      const targetEl = d.layers[d.layerIdx] || d.phone;
+      const summary = describeTarget(targetEl, d.phone);
+      openCommentComposer(d.idx, d.phone, xPct, yPct, summary, d.startX, d.startY, {
+        el: targetEl,
+        layers: d.layers,
+        layerIdx: d.layerIdx
+      });
+    }, true);
+
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('pin-cluster-menu');
+      if (menu && menu.classList.contains('open') && !(e.target.closest && e.target.closest('#pin-cluster-menu, .pin-cluster'))) {
+        closePinClusterMenu();
+      }
+      if (toolMode !== 'comment') return;
+      if (e.target.closest && e.target.closest('.pin, .pin-cluster, .pin-rail-dot, #pin-cluster-menu, .popover, .drawer, .topbar, .zoom-dock')) return;
+      const phone = e.target.closest && e.target.closest('.phone');
+      if (!phone) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (suppressNextCommentClick) return;
+    }, true);
+
+    function closeCommentPopover() {
+      document.getElementById('comment-popover').classList.remove('open');
+      pendingPinDraft = null;
+      clearDraftVisuals();
+      hideCommentHover();
+    }
+    document.getElementById('cp-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && cycleCommentLayer(e.shiftKey ? -1 : 1)) { e.preventDefault(); return; }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitComment(); }
+      if (e.key === 'Escape') closeCommentPopover();
+    });
+
+    async function submitComment() {
+      if (!pendingPinDraft) return;
+      const text = document.getElementById('cp-input').value.trim();
+      if (!text) return;
+      const mode = cpMode;
+      const branchCount = cpBranchCount;
+      const branchScope = cpBranchScope;
+      const sendNow = SERVER_CFG.enabled ? cpSendNow : false;
+      const payload = {
+        variantIndex: pendingPinDraft.variantIndex,
+        variantLabel: pendingPinDraft.variantLabel,
+        sourceFile: pendingPinDraft.sourceFile,
+        xPct: pendingPinDraft.xPct,
+        yPct: pendingPinDraft.yPct,
+        targetSummary: pendingPinDraft.targetSummary,
+        mode,
+        sendNow,
+        expectedRevision: stateRevision,
+        text,
+        createdAt: new Date().toISOString(),
+        status: 'pending'
+      };
+      if (mode === 'branch') {
+        payload.branchCount = branchCount;
+        payload.branchScope = branchScope;
+      }
+      if (pendingPinDraft.wholeCard) payload.wholeCard = true;
+      if (pendingPinDraft.region) payload.region = pendingPinDraft.region;
+      closeCommentPopover();
+      if (SERVER_CFG.enabled) {
+        try {
+          const resp = await fetch('/api/comments', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const res = await resp.json();
+          if (resp.status === 409) {
+            applyServerSnapshot(res.state, res.revision);
+            showToast('检测到另一窗口刚改动批注，已同步最新列表，请重新提交', 3500);
+            return;
+          }
+          if (!resp.ok || !res.ok) throw new Error(res.error || '发送失败');
+          comments = res.comments || comments;
+          if (typeof res.revision === 'number') stateRevision = res.revision;
+          if (res.version) serverVersion = res.version;
+          renderPins();
+          renderComments();
+          toggleDrawer(true);
+          const queuedCount = comments.filter(isCommentQueued).length;
+          if (!sendNow) {
+            showToast(
+              mode === 'branch'
+                ? `已暂存衍生批注 #${comments.length}（待发 ${queuedCount} 条，攒完点「发给 AI」）`
+                : `已暂存批注 #${comments.length}（待发 ${queuedCount} 条，攒完点「发给 AI」）`
+            );
+          } else {
+            showToast(
+              res.notify && res.notify.ok
+                ? (mode === 'branch'
+                  ? `已直推衍生批注（${branchCount} 版） #${comments.length} 给 AI`
+                  : `已直推批注 #${comments.length} 给 AI 处理`)
+                : (mode === 'branch'
+                  ? `已标为待处理 #${comments.length}（未启用直推，可用 --wait-comment 或喊 AI 读取）`
+                  : `已标为待处理 #${comments.length}（未启用直推，可用 --wait-comment 或喊 AI 读取）`)
+            );
+          }
+          return;
+        } catch (err) {
+          showToast('发送到本地服务失败，已改存浏览器：' + err.message);
+        }
+      }
+      payload.id = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      payload.delivery = 'draft';
+      comments.push(payload);
+      saveJson(COMMENTS_KEY, comments);
+      renderPins();
+      renderComments();
+      toggleDrawer(true);
+      showToast('已保存批注，可在抽屉点「复制 Markdown」贴给 AI');
+    }
+
+    let sendInFlight = false;
+    const sendingIds = new Set();
+
+    async function sendQueuedComments(ids = null, ev = null) {
+      if (ev) ev.stopPropagation();
+      if (!SERVER_CFG.enabled) {
+        copyCommentsMarkdown();
+        return;
+      }
+      if (sendInFlight) return;
+      const isSingleAction = Array.isArray(ids) && ids.length === 1;
+      const targets = Array.isArray(ids) && ids.length
+        ? comments.filter(c => ids.includes(c.id) && c.status !== 'resolved')
+        : comments.filter(isCommentQueued);
+      if (!targets.length) {
+        showToast('没有待发批注');
+        return;
+      }
+      const isResend = isSingleAction && targets[0].delivery === 'sent';
+      sendInFlight = true;
+      targets.forEach(c => sendingIds.add(c.id));
+      renderPins();
+      renderComments();
+      try {
+        const resp = await fetch('/api/comments/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: targets.map(c => c.id), expectedRevision: stateRevision })
+        });
+        const res = await resp.json();
+        if (resp.status === 409) {
+          applyServerSnapshot(res.state, res.revision);
+          showToast('检测到另一窗口刚改动批注，已同步最新状态，请重试', 3200);
+          return;
+        }
+        if (!resp.ok || !res.ok) throw new Error(res.error || '发送失败');
+        comments = res.comments || comments;
+        if (typeof res.revision === 'number') stateRevision = res.revision;
+        if (res.version) serverVersion = res.version;
+        const cnt = Number(res.sentCount) || targets.length;
+        if (res.notify && res.notify.ok) {
+          showToast(isResend ? '已重推批注给 AI 处理' : (cnt === 1 ? '已发送 1 条批注给 AI 处理' : `已打包发送 ${cnt} 条批注给 AI 处理`));
+        } else if (res.notify && res.notify.skipped) {
+          showToast(`已提交 ${cnt} 条批注（未启用直推，可用 --wait-comment 或喊 AI 读取）`);
+        } else {
+          showToast(`推送失败，${cnt} 条仍保留待发：${(res.notify && res.notify.error) || '未知错误'}`, 4000);
+        }
+      } catch (err) {
+        showToast('批量发送失败：' + err.message, 3600);
+      } finally {
+        sendInFlight = false;
+        sendingIds.clear();
+        renderPins();
+        renderComments();
+      }
+    }
+
+    async function toggleCommentResolved(id, e) {
+      e.stopPropagation();
+      const item = comments.find(c => c.id === id);
+      if (!item) return;
+      const nextStatus = item.status === 'resolved' ? 'pending' : 'resolved';
+      if (SERVER_CFG.enabled) {
+        try {
+          const resp = await fetch('/api/comments/' + encodeURIComponent(id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: nextStatus, expectedRevision: stateRevision })
+          });
+          const res = await resp.json();
+          if (resp.status === 409) {
+            applyServerSnapshot(res.state, res.revision);
+            showToast('检测到另一窗口刚改动批注，已同步最新状态', 3200);
+            return;
+          }
+          if (res.ok) {
+            comments = res.comments;
+            if (typeof res.revision === 'number') stateRevision = res.revision;
+            if (res.version) serverVersion = res.version;
+            renderPins(); renderComments();
+            return;
+          }
+        } catch (err) {}
+      }
+      item.status = nextStatus;
+      saveJson(COMMENTS_KEY, comments);
+      renderPins(); renderComments();
+    }
+
+    async function deleteComment(id, e) {
+      e.stopPropagation();
+      if (SERVER_CFG.enabled) {
+        try {
+          const resp = await fetch('/api/comments/' + encodeURIComponent(id) + '?expectedRevision=' + encodeURIComponent(stateRevision), { method: 'DELETE' });
+          const res = await resp.json();
+          if (resp.status === 409) {
+            applyServerSnapshot(res.state, res.revision);
+            showToast('检测到另一窗口刚改动批注，已同步最新状态', 3200);
+            return;
+          }
+          if (res.ok) {
+            comments = res.comments;
+            if (typeof res.revision === 'number') stateRevision = res.revision;
+            if (res.version) serverVersion = res.version;
+            renderPins(); renderComments();
+            return;
+          }
+        } catch (err) {}
+      }
+      comments = comments.filter(c => c.id !== id);
+      saveJson(COMMENTS_KEY, comments);
+      renderPins(); renderComments();
+    }
+
+    async function clearResolvedComments() {
+      const resolvedCount = comments.filter(c => c.status === 'resolved').length;
+      if (!resolvedCount) {
+        showToast('暂无已完成批注');
+        return;
+      }
+      if (!window.confirm(`确定清理全部 ${resolvedCount} 条已完成批注？\n此操作不可恢复。`)) return;
+      if (SERVER_CFG.enabled) {
+        try {
+          const resp = await fetch('/api/comments/clear-resolved', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ expectedRevision: stateRevision })
+          });
+          const res = await resp.json();
+          if (resp.status === 409) {
+            applyServerSnapshot(res.state, res.revision);
+            showToast('检测到另一窗口刚改动批注，已同步最新状态，请重试', 3200);
+            return;
+          }
+          if (!resp.ok || !res.ok) throw new Error(res.error || '清理失败');
+          comments = res.comments || comments;
+          if (typeof res.revision === 'number') stateRevision = res.revision;
+          if (res.version) serverVersion = res.version;
+          renderPins(); renderComments();
+          showToast(`已清理 ${Number(res.removedCount) || resolvedCount} 条已完成批注`);
+          return;
+        } catch (err) {
+          showToast('清理已完成批注失败：' + err.message, 3600);
+          return;
+        }
+      }
+      comments = comments.filter(c => c.status !== 'resolved');
+      saveJson(COMMENTS_KEY, comments);
+      renderPins(); renderComments();
+      showToast(`已清理 ${resolvedCount} 条已完成批注`);
+    }
+
+    function resolveCommentVariantIdx(c) {
+      if (c && c.sourceFile) {
+        const found = variants.findIndex(v => v.file === c.sourceFile || v.key === c.sourceFile);
+        if (found >= 0) return found;
+      }
+      return (typeof c.variantIndex === 'number' && variants[c.variantIndex]) ? c.variantIndex : -1;
+    }
+
+    function savePinPrefs() {
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, pinsVisible, showResolvedPins, pinLayout });
+    }
+    function syncPinPrefsUI() {
+      document.body.classList.toggle('pins-hidden', !pinsVisible);
+      document.body.classList.toggle('pins-rail', pinLayout === 'rail');
+      const vb = document.getElementById('pins-vis-btn');
+      if (vb) {
+        vb.textContent = pinsVisible ? '隐钉' : '显钉';
+        vb.classList.toggle('pins-off', !pinsVisible);
+        vb.title = pinsVisible ? '隐藏画板上的图钉 (H)' : '显示画板上的图钉 (H)';
+      }
+      const rb = document.getElementById('pin-resolved-btn');
+      if (rb) rb.textContent = `已完成钉: ${showResolvedPins ? '显' : '隐'}`;
+      const lb = document.getElementById('pin-layout-btn');
+      if (lb) lb.textContent = `位置: ${pinLayout === 'rail' ? '轨道' : '原位'}`;
+    }
+    function togglePinsVisible(force) {
+      pinsVisible = typeof force === 'boolean' ? force : !pinsVisible;
+      closePinClusterMenu();
+      syncPinPrefsUI();
+      savePinPrefs();
+      showToast(pinsVisible ? '已显示画板图钉' : '已隐藏画板图钉（按 H 恢复）', 1800);
+    }
+    function toggleShowResolvedPins() {
+      showResolvedPins = !showResolvedPins;
+      closePinClusterMenu();
+      syncPinPrefsUI();
+      savePinPrefs();
+      renderPins();
+    }
+    function togglePinLayout() {
+      pinLayout = pinLayout === 'rail' ? 'dots' : 'rail';
+      closePinClusterMenu();
+      syncPinPrefsUI();
+      savePinPrefs();
+      renderPins();
+      showToast(pinLayout === 'rail' ? '图钉已移至画板右侧轨道（不挡正文）' : '图钉已切回原位圆点（近距自动聚合）', 2000);
+    }
+    function closePinClusterMenu() {
+      const menu = document.getElementById('pin-cluster-menu');
+      if (menu) menu.classList.remove('open');
+    }
+    function setCommentHoverHighlight(id, on) {
+      if (!id) return;
+      const esc = CSS.escape(id);
+      document.querySelectorAll(`[data-cid="${esc}"]`).forEach(el => el.classList.toggle('is-hover', on));
+      document.querySelectorAll(`.pin-cluster`).forEach(cl => {
+        const ids = (cl.dataset.cids || '').split(',');
+        if (ids.includes(id)) cl.classList.toggle('is-hover', on);
+      });
+    }
+    function openPinClusterMenu(anchorEl, group) {
+      const menu = document.getElementById('pin-cluster-menu');
+      if (!menu) return;
+      menu.innerHTML = group.map(item => {
+        const { c, num, stateCls, stateTag } = item;
+        return `<button type="button" class="pcm-item" data-cid="${escapeHtml(c.id)}">
+          <span class="pcm-dot${stateCls}">${num}</span>
+          <span class="pcm-text">${escapeHtml(c.text || '')}</span>
+          <span class="pcm-state">${stateTag}</span>
+        </button>`;
+      }).join('');
+      menu.querySelectorAll('.pcm-item').forEach(btn => {
+        const cid = btn.dataset.cid;
+        btn.addEventListener('mouseenter', () => setCommentHoverHighlight(cid, true));
+        btn.addEventListener('mouseleave', () => setCommentHoverHighlight(cid, false));
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setCommentHoverHighlight(cid, false);
+          closePinClusterMenu();
+          toggleDrawer(true);
+          jumpToComment(cid);
+        });
+      });
+      menu.classList.add('open');
+      const rect = anchorEl.getBoundingClientRect();
+      const mw = Math.min(260, menu.offsetWidth || 210);
+      const mh = Math.min(240, menu.offsetHeight || 120);
+      let left = rect.right + 6;
+      if (left + mw > window.innerWidth - 10) left = Math.max(10, rect.left - mw - 6);
+      let top = rect.top - 4;
+      if (top + mh > window.innerHeight - 10) top = Math.max(10, window.innerHeight - mh - 10);
+      menu.style.left = left + 'px';
+      menu.style.top = top + 'px';
+    }
+    function buildPinClusters(items, wPx, hPx, thresholdPx = 24) {
+      const visited = new Set();
+      const groups = [];
+      for (let i = 0; i < items.length; i++) {
+        if (visited.has(i)) continue;
+        visited.add(i);
+        const seed = items[i];
+        if (seed.c.id === tempRevealId) {
+          groups.push([seed]);
+          continue;
+        }
+        const group = [seed];
+        const queue = [seed];
+        while (queue.length) {
+          const cur = queue.shift();
+          const cx = (Number(cur.c.xPct) || 0) / 100 * wPx;
+          const cy = (Number(cur.c.yPct) || 0) / 100 * hPx;
+          for (let j = 0; j < items.length; j++) {
+            if (visited.has(j) || items[j].c.id === tempRevealId) continue;
+            const nx = (Number(items[j].c.xPct) || 0) / 100 * wPx;
+            const ny = (Number(items[j].c.yPct) || 0) / 100 * hPx;
+            if (Math.hypot(cx - nx, cy - ny) < thresholdPx) {
+              visited.add(j);
+              group.push(items[j]);
+              queue.push(items[j]);
+            }
+          }
+        }
+        groups.push(group);
+      }
+      return groups;
+    }
+
+    function jumpToComment(id) {
+      const idx = comments.findIndex(c => c.id === id);
+      if (idx < 0) return;
+      const c = comments[idx];
+      if (!pinsVisible) {
+        pinsVisible = true;
+        syncPinPrefsUI();
+        savePinPrefs();
+      }
+      tempRevealId = id;
+      if (_tempRevealTimer) clearTimeout(_tempRevealTimer);
+      renderPins();
+      const vIdx = resolveCommentVariantIdx(c);
+      if (vIdx >= 0) focusArtboard(vIdx, c.yPct);
+      const esc = CSS.escape(id);
+      document.querySelectorAll(`.pin[data-cid="${esc}"], .pin-rail-dot[data-cid="${esc}"], .pin-rail-anchor[data-cid="${esc}"], .pin-rail-line[data-cid="${esc}"], .pin-region[data-cid="${esc}"]`).forEach(el => {
+        el.classList.remove('pulse');
+        void el.offsetWidth;
+        el.classList.add('pulse');
+        if (el.classList.contains('pin-region')) el.classList.add('temp-reveal');
+      });
+      _tempRevealTimer = setTimeout(() => {
+        _tempRevealTimer = 0;
+        if (tempRevealId === id) {
+          tempRevealId = '';
+          renderPins();
+        }
+      }, 3200);
+    }
+
+    function renderPins() {
+      const byVariant = new Map();
+      variants.forEach((_, vIdx) => {
+        const layer = document.getElementById('pin-layer-' + vIdx);
+        if (layer) layer.innerHTML = '';
+        const rail = document.getElementById('pin-rail-' + vIdx);
+        if (rail) rail.innerHTML = '';
+      });
+      comments.forEach((c, i) => {
+        const vIdx = resolveCommentVariantIdx(c);
+        if (vIdx < 0) return;
+        const queued = isCommentQueued(c);
+        const stateCls = c.status === 'resolved' ? ' resolved' : (queued ? ' queued' : '');
+        const stateTag = c.status === 'resolved' ? '已完成' : (queued ? '待发' : '已发');
+        const visibleOnBoard = (c.status !== 'resolved') || showResolvedPins || c.id === tempRevealId;
+        if (!visibleOnBoard) return;
+        if (!byVariant.has(vIdx)) byVariant.set(vIdx, []);
+        byVariant.get(vIdx).push({ c, num: i + 1, queued, stateCls, stateTag });
+      });
+
+      byVariant.forEach((items, vIdx) => {
+        const layer = document.getElementById('pin-layer-' + vIdx);
+        const rail = document.getElementById('pin-rail-' + vIdx);
+        const phone = document.getElementById('phone-' + vIdx);
+        if (!layer) return;
+        const wPx = (phone && phone.offsetWidth) || currentVp || 375;
+        const hPx = (phone && phone.offsetHeight) || 680;
+
+        items.forEach(({ c, stateCls }) => {
+          if (c.region && Number(c.region.wPct) > 0 && Number(c.region.hPct) > 0) {
+            const reg = document.createElement('div');
+            reg.className = 'pin-region' + stateCls + (c.id === tempRevealId ? ' temp-reveal' : '');
+            reg.dataset.cid = c.id;
+            reg.style.left = c.region.xPct + '%';
+            reg.style.top = c.region.yPct + '%';
+            reg.style.width = c.region.wPct + '%';
+            reg.style.height = c.region.hPct + '%';
+            layer.appendChild(reg);
+          }
+          if (pinLayout === 'rail' && rail) {
+            const line = document.createElement('div');
+            line.className = 'pin-rail-line' + stateCls;
+            line.dataset.cid = c.id;
+            line.style.left = c.xPct + '%';
+            line.style.right = '0';
+            line.style.top = c.yPct + '%';
+            layer.appendChild(line);
+            const anchor = document.createElement('div');
+            anchor.className = 'pin-rail-anchor' + stateCls;
+            anchor.dataset.cid = c.id;
+            anchor.style.left = c.xPct + '%';
+            anchor.style.top = c.yPct + '%';
+            layer.appendChild(anchor);
+          }
+        });
+
+        const groups = buildPinClusters(items, wPx, hPx, 24);
+        groups.forEach(group => {
+          if (group.length === 1) {
+            const { c, num, stateCls, stateTag } = group[0];
+            const pin = document.createElement('button');
+            pin.type = 'button';
+            pin.className = 'pin' + stateCls;
+            pin.dataset.cid = c.id;
+            pin.style.left = c.xPct + '%';
+            pin.style.top = c.yPct + '%';
+            pin.title = `#${num} [${stateTag}] ${c.text}`;
+            pin.innerHTML = `<span>${num}</span>`;
+            pin.onmouseenter = () => setCommentHoverHighlight(c.id, true);
+            pin.onmouseleave = () => setCommentHoverHighlight(c.id, false);
+            pin.onclick = (e) => {
+              e.stopPropagation();
+              closePinClusterMenu();
+              toggleDrawer(true);
+              jumpToComment(c.id);
+            };
+            layer.appendChild(pin);
+          } else {
+            const avgX = group.reduce((s, it) => s + (Number(it.c.xPct) || 0), 0) / group.length;
+            const avgY = group.reduce((s, it) => s + (Number(it.c.yPct) || 0), 0) / group.length;
+            const hasQueued = group.some(it => it.queued);
+            const allResolved = group.every(it => it.c.status === 'resolved');
+            const clStateCls = allResolved ? ' resolved' : (hasQueued ? ' queued' : '');
+            const cl = document.createElement('button');
+            cl.type = 'button';
+            cl.className = 'pin-cluster' + clStateCls;
+            cl.dataset.cids = group.map(it => it.c.id).join(',');
+            cl.style.left = avgX.toFixed(2) + '%';
+            cl.style.top = avgY.toFixed(2) + '%';
+            cl.title = `${group.length} 条批注聚合（点击选择）：` + group.map(it => `#${it.num}`).join('、');
+            cl.textContent = String(group.length);
+            cl.onmouseenter = () => group.forEach(it => setCommentHoverHighlight(it.c.id, true));
+            cl.onmouseleave = () => group.forEach(it => setCommentHoverHighlight(it.c.id, false));
+            cl.onclick = (e) => {
+              e.stopPropagation();
+              openPinClusterMenu(cl, group);
+            };
+            layer.appendChild(cl);
+          }
+        });
+
+        if (rail && pinLayout === 'rail') {
+          const sorted = items.slice().sort((a, b) => (Number(a.c.yPct) || 0) - (Number(b.c.yPct) || 0));
+          let lastY = -999;
+          sorted.forEach(it => {
+            const desiredY = (Number(it.c.yPct) || 0) / 100 * hPx;
+            const placedY = Math.max(12, Math.min(hPx - 12, Math.max(desiredY, lastY + 24)));
+            lastY = placedY;
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'pin-rail-dot' + it.stateCls;
+            dot.dataset.cid = it.c.id;
+            dot.style.top = placedY.toFixed(1) + 'px';
+            dot.title = `#${it.num} [${it.stateTag}] ${it.c.text}`;
+            dot.textContent = String(it.num);
+            dot.onmouseenter = () => setCommentHoverHighlight(it.c.id, true);
+            dot.onmouseleave = () => setCommentHoverHighlight(it.c.id, false);
+            dot.onclick = (e) => {
+              e.stopPropagation();
+              toggleDrawer(true);
+              jumpToComment(it.c.id);
+            };
+            rail.appendChild(dot);
+          });
+        }
+      });
+
+      renderDraftVisuals();
+      const pendingCount = comments.filter(c => c.status !== 'resolved').length;
+      const queuedCount = comments.filter(isCommentQueued).length;
+      const resolvedCount = comments.length - pendingCount;
+      const badge = document.getElementById('pending-badge');
+      badge.textContent = String(pendingCount);
+      badge.classList.toggle('zero', pendingCount === 0);
+      const batchBtn = document.getElementById('send-batch-btn');
+      if (batchBtn) {
+        batchBtn.style.display = SERVER_CFG.enabled ? '' : 'none';
+        batchBtn.disabled = sendInFlight || queuedCount === 0;
+        batchBtn.textContent = sendInFlight ? '发送中…' : `发给 AI (${queuedCount})`;
+        batchBtn.title = sendInFlight
+          ? '正在推送批注，请稍候'
+          : (queuedCount > 0 ? `打包发送全部 ${queuedCount} 条待发批注给 AI` : '暂无待发批注');
+      }
+      const cleanBtn = document.getElementById('clean-resolved-btn');
+      if (cleanBtn) {
+        cleanBtn.disabled = resolvedCount === 0;
+        cleanBtn.textContent = `清理已完成 (${resolvedCount})`;
+        cleanBtn.title = resolvedCount > 0 ? `一键删除全部 ${resolvedCount} 条已完成批注` : '暂无已完成批注';
+      }
+    }
+
+    function toggleCommentFilter() {
+      onlyPending = !onlyPending;
+      document.getElementById('filter-btn').textContent = onlyPending ? '显示全部' : '只看待处理';
+      renderComments();
+    }
+    function renderComments() {
+      const listEl = document.getElementById('comment-list');
+      const indexed = comments.map((c, i) => ({ c, num: i + 1 }))
+        .filter(x => !onlyPending || x.c.status !== 'resolved');
+      if (!indexed.length) {
+        listEl.innerHTML = `<div class="c-empty">暂无${onlyPending ? '待处理' : ''}批注。<br/>按 <strong>C</strong> 或点顶部「钉批注」，在画板任意位置点击即可标注。</div>`;
+        return;
+      }
+      listEl.innerHTML = indexed.map(({ c, num }) => {
+        const queued = isCommentQueued(c);
+        const stateCls = c.status === 'resolved' ? 'resolved' : (queued ? 'queued' : 'sent');
+        const stateLabel = c.status === 'resolved' ? '已完成' : (queued ? '待发' : '已发送');
+        const isSending = sendInFlight && sendingIds.has(c.id);
+        const sendBtn = (SERVER_CFG.enabled && c.status !== 'resolved')
+          ? `<button type="button" class="ab-btn${queued ? ' copy' : ''}"${sendInFlight ? ' disabled' : ''} onclick="sendQueuedComments(['${escapeHtml(c.id)}'], event)">${isSending ? '发送中…' : (queued ? '发送' : '重推')}</button>`
+          : '';
+        return `
+        <div class="c-card ${stateCls}" onclick="jumpToComment('${escapeHtml(c.id)}')" onmouseenter="setCommentHoverHighlight('${escapeHtml(c.id)}', true)" onmouseleave="setCommentHoverHighlight('${escapeHtml(c.id)}', false)">
+          <div class="c-meta">
+            <span title="${escapeHtml(c.variantLabel)}"><span class="c-num">${num}</span> ${escapeHtml(c.variantLabel)}${c.mode === 'branch' ? `<span class="c-mode-badge">${c.branchScope === 'patch' ? '局部衍生' : '衍生'} ${Number(c.branchCount) || 3} 版</span>` : ''}</span>
+            <span class="c-status ${stateCls}">${stateLabel}</span>
+          </div>
+          <div class="c-target">${escapeHtml(c.targetSummary || '')} · (${c.xPct}%, ${c.yPct}%)${c.region ? ` · 框选 ${c.region.wPct}%×${c.region.hPct}%` : ''}</div>
+          <div class="c-text">${escapeHtml(c.text)}</div>
+          ${c.reply ? `<div class="c-reply">AI: ${escapeHtml(c.reply)}</div>` : ''}
+          <div class="c-actions">
+            ${sendBtn}
+            <button type="button" class="ab-btn" onclick="toggleCommentResolved('${escapeHtml(c.id)}', event)">${c.status === 'resolved' ? '重开' : '标为完成'}</button>
+            <button type="button" class="ab-btn" onclick="deleteComment('${escapeHtml(c.id)}', event)">删除</button>
+          </div>
+        </div>
+      `;
+      }).join('');
+    }
+
+    function commentsToMarkdown() {
+      const items = comments.map((c, i) => ({ c, num: i + 1 }))
+        .filter(x => !onlyPending || x.c.status !== 'resolved');
+      if (!items.length) return '';
+      const lines = [`## 画布批注（${TITLE}）`, ''];
+      items.forEach(({ c, num }) => {
+        const status = c.status === 'resolved' ? '[已完成]' : (isCommentQueued(c) ? '[待发]' : '[已发]');
+        const modeTag = c.mode === 'branch' ? ` [${c.branchScope === 'patch' ? '局部衍生' : '衍生'} ${Number(c.branchCount) || 3} 版]` : '';
+        const regNote = c.region ? ` · 区域 (${c.region.xPct}%, ${c.region.yPct}%, ${c.region.wPct}%×${c.region.hPct}%)` : '';
+        lines.push(`${num}. ${status}${modeTag} **${c.variantLabel}** (\`${c.sourceFile}\`) @ (${c.xPct}%, ${c.yPct}%)${regNote} · \`${c.targetSummary}\``);
+        lines.push(`   - 意见：${c.text.replace(/\n/g, '\n   ')}`);
+        if (c.reply) lines.push(`   - 回复：${c.reply}`);
+      });
+      return lines.join('\n');
+    }
+    async function copyCommentsMarkdown() {
+      const md = commentsToMarkdown();
+      if (!md) { showToast('没有可复制的批注'); return; }
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast('已复制批注 Markdown，可直接粘贴给 AI');
+      } catch (e) {
+        const ta = document.createElement('textarea'); ta.value = md;
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+        showToast('已复制批注 Markdown');
+      }
+    }
+    function exportCommentsJson() {
+      const blob = new Blob([JSON.stringify(comments, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'wxsvg-comments.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+    function triggerImportComments() {
+      document.getElementById('import-comments-input').click();
+    }
+    function handleImportComments(e) {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const arr = JSON.parse(String(reader.result || '[]'));
+          if (!Array.isArray(arr)) throw new Error('格式须为 JSON 数组');
+          comments = arr;
+          saveJson(COMMENTS_KEY, comments);
+          renderPins(); renderComments();
+          showToast('已导入 ' + comments.length + ' 条批注');
+        } catch (err) {
+          showToast('导入失败：' + err.message);
+        }
+      };
+      reader.readAsText(f);
+      e.target.value = '';
+    }
+
+    /* ---------- Trash & Cleanup ---------- */
+    function getDownstreamLabels(targetKey) {
+      return variants
+        .filter(ov => ov.key !== targetKey && getMeta(ov.key).parent === targetKey)
+        .map(ov => ov.label);
+    }
+    function updateTrashBadge(count) {
+      const btn = document.getElementById('trash-btn');
+      const badge = document.getElementById('trash-badge');
+      const n = Number(count || 0);
+      if (badge) {
+        badge.textContent = String(n);
+        badge.classList.toggle('zero', n === 0);
+      }
+      if (btn) {
+        const label = SERVER_CFG.enabled ? '回收站' : '已隐藏';
+        btn.childNodes[0].nodeValue = label + ' ';
+      }
+    }
+    async function fetchTrashItems() {
+      if (!SERVER_CFG.enabled) return;
+      try {
+        const res = await fetch('/api/trash?t=' + Date.now()).then(r => r.json());
+        if (res && res.ok && Array.isArray(res.items)) {
+          trashItems = res.items;
+          updateTrashBadge(trashItems.length);
+        }
+      } catch (e) {}
+    }
+    function renderTrashDrawer() {
+      const listEl = document.getElementById('trash-list');
+      const titleEl = document.getElementById('trash-drawer-title');
+      const cleanBtn = document.getElementById('clean-rejected-btn');
+      const emptyBtn = document.getElementById('empty-trash-btn');
+      if (!listEl) return;
+      const rejectedCount = variants.filter(v => {
+        const dec = getMeta(v.key).decision || '';
+        const visible = SERVER_CFG.enabled || !hiddenKeys.includes(v.key);
+        return dec === 'reject' && visible;
+      }).length;
+      if (cleanBtn) {
+        cleanBtn.textContent = `清理已弃用 (${rejectedCount})`;
+        cleanBtn.disabled = rejectedCount === 0;
+        cleanBtn.style.opacity = rejectedCount === 0 ? '0.5' : '1';
+      }
+      if (!SERVER_CFG.enabled) {
+        if (titleEl) titleEl.textContent = '已隐藏方案';
+        if (emptyBtn) emptyBtn.style.display = 'none';
+        updateTrashBadge(hiddenKeys.length);
+        const items = hiddenKeys.map(k => variants.find(v => v.key === k)).filter(Boolean);
+        if (!items.length) {
+          listEl.innerHTML = '<div class="c-empty">离线单文件模式无法删除磁盘文件；使用 <code>--serve</code> 启动可移入回收站并彻底清理。</div>';
+          return;
+        }
+        listEl.innerHTML = items.map(v => `
+          <div class="c-card">
+            <div class="c-meta"><span><strong>${escapeHtml(v.label)}</strong></span><span>已隐藏</span></div>
+            <div class="c-target">${escapeHtml(v.file)}</div>
+            <div class="c-actions">
+              <button type="button" class="ab-btn save" onclick="restoreHiddenVariant('${escapeHtml(v.key)}')">显示</button>
+            </div>
+          </div>
+        `).join('');
+        return;
+      }
+      if (titleEl) titleEl.textContent = '回收站';
+      if (emptyBtn) {
+        emptyBtn.style.display = '';
+        emptyBtn.disabled = trashItems.length === 0;
+        emptyBtn.style.opacity = trashItems.length === 0 ? '0.5' : '1';
+      }
+      updateTrashBadge(trashItems.length);
+      if (!trashItems.length) {
+        listEl.innerHTML = '<div class="c-empty">回收站为空。<br/>移入的方案会暂存在 <code>.wxsvg_trash/</code>，可随时还原，或在这里彻底删除文件与 .bak 备份（不会影响共享图片）。</div>';
+        return;
+      }
+      const decNames = { adopt: '已采纳', keep: '保留', reject: '已弃用', '': '未决定' };
+      listEl.innerHTML = trashItems.map(it => {
+        const ts = it.trashedAt ? it.trashedAt.replace('T', ' ').slice(0, 19) : '';
+        const bakTag = it.hasBak ? ' · 含 .bak' : '';
+        return `
+          <div class="c-card">
+            <div class="c-meta">
+              <span><strong>${escapeHtml(it.label || it.origName || '')}</strong>${it.group ? ' · ' + escapeHtml(it.group) : ''}</span>
+              <span>${escapeHtml(decNames[it.decision || ''] || '')}</span>
+            </div>
+            <div class="c-target" title="${escapeHtml(it.origPath || '')}">${escapeHtml(it.origPath || '')}</div>
+            <div class="c-meta"><span>${escapeHtml(String(it.sizeKb || 0))}KB${bakTag}</span><span>${escapeHtml(ts)}</span></div>
+            <div class="c-actions">
+              <button type="button" class="ab-btn save" onclick="restoreTrashItem('${escapeHtml(it.id)}')">还原</button>
+              <button type="button" class="ab-btn danger" onclick="purgeTrashItem('${escapeHtml(it.id)}', '${escapeHtml(it.label || it.origName || '')}')">彻底删除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    function applyRemovedKeysLocally(removedKeys, nextVariants, nextState, nextVersion, updatedKeys = []) {
+      if (focusIdx >= 0 && variants[focusIdx] && removedKeys.includes(variants[focusIdx].key)) {
+        closeFocusOverlay();
+      }
+      if (nextState) applyServerSnapshot(nextState, nextState.revision);
+      if (nextVersion) serverVersion = nextVersion;
+      if (Array.isArray(nextVariants)) {
+        const oldByKey = {};
+        const oldPosByKey = {};
+        variants.forEach((v, i) => {
+          oldByKey[v.key] = v;
+          oldPosByKey[v.key] = artboardPos[i];
+        });
+        Object.keys(activePatchPreviews).forEach(pk => {
+          if (removedKeys.includes(pk) || removedKeys.includes(activePatchPreviews[pk].patchKey)) {
+            delete activePatchPreviews[pk];
+          }
+        });
+        const forceRefresh = new Set(updatedKeys || []);
+        const newPos = {};
+        variants = nextVariants.map((sv, idx) => {
+          const key = sv.key || sv.file;
+          const prev = oldByKey[key];
+          newPos[idx] = oldPosByKey[key] || getMeta(key).pos || { x: idx * (currentVp + 64), y: 0 };
+          if (prev) {
+            const shouldRefresh = sv.snippet !== undefined && (forceRefresh.has(key) || (!prev.dirty && sv.sha && prev.sha !== sv.sha));
+            if (shouldRefresh) {
+              return {
+                ...prev, idx, snippet: sv.snippet, origSnippet: sv.snippet,
+                dirty: false, editCount: 0, pendingServerSnippet: null,
+                localDataImages: countDataImages(sv.snippet),
+                report: sv.report, sha: sv.sha || '', group: sv.group || '',
+                patch: sv.patch !== undefined ? sv.patch : prev.patch
+              };
+            }
+            return { ...prev, idx, report: sv.report, sha: sv.sha || '', group: sv.group || '' };
+          }
+          return {
+            ...sv, idx, key, group: sv.group || '', sha: sv.sha || '',
+            origSnippet: sv.snippet, dirty: false, editCount: 0,
+            pendingServerSnippet: null, localDataImages: countDataImages(sv.snippet)
+          };
+        });
+        artboardPos = newPos;
+        renderAllArtboards();
+      }
+    }
+    async function moveKeysToTrash(targetVariants) {
+      if (!targetVariants.length) return;
+      if (!SERVER_CFG.enabled) {
+        targetVariants.forEach(v => { if (!hiddenKeys.includes(v.key)) hiddenKeys.push(v.key); });
+        saveJson(HIDDEN_KEY, hiddenKeys);
+        applyFilters();
+        updateTrashBadge(hiddenKeys.length);
+        showToast(`已在离线视图隐藏 ${targetVariants.length} 个方案`);
+        return;
+      }
+      const warnings = [];
+      targetVariants.forEach(v => {
+        if ((getMeta(v.key).decision || '') === 'adopt') warnings.push(`• 「${v.label}」当前为【已采纳】方案`);
+        const kids = getDownstreamLabels(v.key);
+        if (kids.length) warnings.push(`• 「${v.label}」被 ${kids.join('、')} 引用为上游（将自动清除连线）`);
+      });
+      const names = targetVariants.slice(0, 5).map(v => v.label).join('、') + (targetVariants.length > 5 ? ` 等 ${targetVariants.length} 个` : '');
+      let msg = `将以下方案及对应 .bak 备份移入 .wxsvg_trash 回收站？\n${names}\n`;
+      if (warnings.length) msg += `\n注意：\n${warnings.join('\n')}\n`;
+      msg += '\n移入后可在右上角「回收站」还原或彻底删除。共享图片不会被删除。';
+      if (!window.confirm(msg)) return;
+      try {
+        const resp = await fetch('/api/trash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keys: targetVariants.map(v => v.key), expectedRevision: stateRevision })
+        });
+        const res = await resp.json();
+        if (resp.status === 409) {
+          applyServerSnapshot(res.state, res.revision);
+          showToast('状态已被其他窗口更新，请重试', 3200);
+          return;
+        }
+        if (!resp.ok || !res.ok) throw new Error(res.error || '移入回收站失败');
+        trashItems = Array.isArray(res.trash) ? res.trash : trashItems;
+        updateTrashBadge(trashItems.length);
+        applyRemovedKeysLocally(res.trashedKeys || targetVariants.map(v => v.key), res.variants, res.state, res.version);
+        if (trashDrawerOpen) renderTrashDrawer();
+        showToast(`已移入回收站：${names}（可在「回收站」还原或彻底删除）`, 3600);
+      } catch (err) {
+        showToast('移入回收站失败：' + err.message);
+      }
+    }
+    function trashVariant(idx) {
+      const v = variants[idx];
+      if (!v) return;
+      moveKeysToTrash([v]);
+    }
+    function cleanRejectedVariants() {
+      const targets = variants.filter(v => {
+        const dec = getMeta(v.key).decision || '';
+        const visible = SERVER_CFG.enabled || !hiddenKeys.includes(v.key);
+        return dec === 'reject' && visible;
+      });
+      if (!targets.length) { showToast('当前没有已弃用方案'); return; }
+      moveKeysToTrash(targets);
+    }
+    function restoreHiddenVariant(key) {
+      hiddenKeys = hiddenKeys.filter(k => k !== key);
+      saveJson(HIDDEN_KEY, hiddenKeys);
+      applyFilters();
+      updateTrashBadge(hiddenKeys.length);
+      renderTrashDrawer();
+      showToast('已恢复显示');
+    }
+    async function restoreTrashItem(id) {
+      if (!SERVER_CFG.enabled) return;
+      try {
+        const resp = await fetch('/api/trash/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        });
+        const res = await resp.json();
+        if (!resp.ok || !res.ok) throw new Error(res.error || '还原失败');
+        trashItems = Array.isArray(res.trash) ? res.trash : [];
+        updateTrashBadge(trashItems.length);
+        if (res.state) applyServerSnapshot(res.state, res.state.revision);
+        if (res.version) serverVersion = res.version;
+        if (Array.isArray(res.variants)) {
+          applyRemovedKeysLocally([], res.variants, res.state, res.version);
+        }
+        renderTrashDrawer();
+        showToast('已从回收站还原：' + (res.restoredLabel || ''));
+      } catch (err) {
+        showToast('还原失败：' + err.message, 3800);
+      }
+    }
+    async function purgeTrashItem(id, label) {
+      if (!SERVER_CFG.enabled) return;
+      if (!window.confirm(`彻底删除「${label}」及其 .bak 备份？\n此操作不可恢复，共享图片（.wxsvg_assets/）不会被删除。`)) return;
+      try {
+        const resp = await fetch('/api/trash/' + encodeURIComponent(id), { method: 'DELETE' });
+        const res = await resp.json();
+        if (!resp.ok || !res.ok) throw new Error(res.error || '删除失败');
+        trashItems = Array.isArray(res.trash) ? res.trash : [];
+        updateTrashBadge(trashItems.length);
+        if (res.version) serverVersion = res.version;
+        renderTrashDrawer();
+        showToast(`已彻底删除：${label}`);
+      } catch (err) {
+        showToast('彻底删除失败：' + err.message);
+      }
+    }
+    async function emptyTrash() {
+      if (!SERVER_CFG.enabled) return;
+      if (!trashItems.length) { showToast('回收站已为空'); return; }
+      if (!window.confirm(`彻底清空回收站中的全部 ${trashItems.length} 个方案及其 .bak 备份？\n此操作不可恢复，共享图片（.wxsvg_assets/）不会被删除。`)) return;
+      try {
+        const resp = await fetch('/api/trash/empty', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const res = await resp.json();
+        if (!resp.ok || !res.ok) throw new Error(res.error || '清空失败');
+        const n = res.purged || 0;
+        trashItems = [];
+        updateTrashBadge(0);
+        if (res.version) serverVersion = res.version;
+        renderTrashDrawer();
+        showToast(`已彻底清空 ${n} 个方案`);
+      } catch (err) {
+        showToast('清空失败：' + err.message);
+      }
+    }
+
+    /* ---------- Server Live Poll ---------- */
+    function applyServerSnapshot(st, rev) {
+      if (!st) return;
+      if (typeof rev === 'number') stateRevision = rev;
+      else if (typeof st.revision === 'number') stateRevision = st.revision;
+      if (Array.isArray(st.comments)) {
+        comments = st.comments;
+        renderPins(); renderComments();
+      }
+      if (st.meta && typeof st.meta === 'object') {
+        variantMeta = st.meta;
+        variants.forEach((_, idx) => { applyDecisionClass(idx); renderArtboardBar(idx); });
+        applyFilters();
+        renderLineageEdges();
+      }
+    }
+
+    async function initServerAndPoll() {
+      const pill = document.getElementById('mode-pill');
+      const pillText = document.getElementById('mode-pill-text');
+      if (!SERVER_CFG.enabled) {
+        comments = EMBEDDED_FB.comments.length ? EMBEDDED_FB.comments : loadJson(COMMENTS_KEY, []);
+        variantMeta = Object.keys(EMBEDDED_FB.meta).length ? EMBEDDED_FB.meta : loadJson(META_KEY, {});
+        hiddenKeys = loadJson(HIDDEN_KEY, []);
+        updateTrashBadge(hiddenKeys.length);
+        variants.forEach((_, idx) => { applyDecisionClass(idx); renderArtboardBar(idx); });
+        applyFilters();
+        renderPins(); renderComments();
+        renderLineageEdges();
+        return;
+      }
+      pill.classList.remove('offline');
+      pill.classList.add('live');
+      pillText.textContent = '实时协作 · 目录热发现';
+      try {
+        const st0 = await fetch('/api/state?t=' + Date.now()).then(r => r.json());
+        if (st0 && st0.ok) {
+          applyServerSnapshot(st0, st0.revision);
+          if (typeof st0.trashCount === 'number') updateTrashBadge(st0.trashCount);
+          if (st0.version) serverVersion = st0.version;
+        }
+      } catch (e) {}
+
+      setInterval(async () => {
+        try {
+          const st = await fetch('/api/state?t=' + Date.now()).then(r => r.json());
+          if (!st || !st.version || st.version === serverVersion) return;
+          serverVersion = st.version;
+          applyServerSnapshot(st, st.revision);
+          if (typeof st.trashCount === 'number') updateTrashBadge(st.trashCount);
+          if (trashDrawerOpen) await fetchTrashItems().then(() => renderTrashDrawer());
+          if (Array.isArray(st.variants)) {
+            const oldKeys = variants.map(v => v.key);
+            const newKeys = st.variants.map(v => v.key || v.file);
+            const membershipChanged = oldKeys.length !== newKeys.length || oldKeys.some((k, i) => k !== newKeys[i]);
+            if (membershipChanged) {
+              const oldByKey = {};
+              const oldPosByKey = {};
+              variants.forEach((v, i) => {
+                oldByKey[v.key] = v;
+                oldPosByKey[v.key] = artboardPos[i];
+              });
+              let maxX = -Infinity;
+              Object.values(oldPosByKey).forEach(p => { if (p && p.x > maxX) maxX = p.x; });
+              let nextX = Number.isFinite(maxX) ? maxX + currentVp + 64 : 0;
+              const added = [];
+              const addedByParent = {};
+              const oldVariants = variants;
+              variants = st.variants.map((sv, idx) => {
+                const key = sv.key || sv.file;
+                const prev = oldByKey[key];
+                if (prev) {
+                  const pos = oldPosByKey[key] || getMeta(key).pos || { x: idx * (currentVp + 64), y: 0 };
+                  artboardPos[idx] = pos;
+                  if (sv.snippet !== prev.origSnippet) {
+                    if (prev.dirty) return { ...prev, idx, report: sv.report, sha: sv.sha || '', group: sv.group || '', pendingServerSnippet: sv.snippet };
+                    return { ...prev, idx, snippet: sv.snippet, origSnippet: sv.snippet, report: sv.report, sha: sv.sha || '', group: sv.group || '', localDataImages: countDataImages(sv.snippet) };
+                  }
+                  return { ...prev, idx, report: sv.report, sha: sv.sha || '', group: sv.group || '' };
+                }
+                added.push(sv.label);
+                const svIsPatch = sv.patch && typeof sv.patch === 'object';
+                if (getMeta(key).pos) {
+                  artboardPos[idx] = getMeta(key).pos;
+                } else if (svIsPatch && sv.patch.parentKey) {
+                  const pp = oldPosByKey[sv.patch.parentKey] || null;
+                  if (pp) {
+                    const prevCount = oldVariants.filter(ov => isPatchVariant(ov) && ov.patch.parentKey === sv.patch.parentKey).length;
+                    const addIdx = addedByParent[sv.patch.parentKey] || 0;
+                    addedByParent[sv.patch.parentKey] = addIdx + 1;
+                    artboardPos[idx] = { x: pp.x + currentVp + 64, y: pp.y + (prevCount + addIdx) * 260 };
+                  } else {
+                    artboardPos[idx] = { x: nextX, y: 0 };
+                    nextX += currentVp + 64;
+                  }
+                } else {
+                  artboardPos[idx] = { x: nextX, y: 0 };
+                  nextX += currentVp + 64;
+                }
+                return {
+                  ...sv, idx, key, group: sv.group || '', sha: sv.sha || '',
+                  origSnippet: sv.snippet, dirty: false, editCount: 0,
+                  pendingServerSnippet: null, localDataImages: countDataImages(sv.snippet)
+                };
+              });
+              renderAllArtboards();
+              if (autoAvoidOverlap && hasArtboardOverlap()) autoArrange(false);
+              showToast(added.length ? `已自动发现新方案：${added.join('、')}` : '目录方案列表已同步');
+            } else {
+              let anyUpdated = false;
+              st.variants.forEach((sv, idx) => {
+                if (!variants[idx]) return;
+                variants[idx].report = sv.report;
+                variants[idx].sha = sv.sha || '';
+                variants[idx].group = sv.group || '';
+                if (sv.snippet !== variants[idx].origSnippet) {
+                  if (variants[idx].dirty) {
+                    variants[idx].pendingServerSnippet = sv.snippet;
+                    renderArtboardBar(idx);
+                  } else {
+                    variants[idx].snippet = sv.snippet;
+                    variants[idx].origSnippet = sv.snippet;
+                    variants[idx].localDataImages = countDataImages(sv.snippet);
+                    renderArtboardBar(idx);
+                    mountVariant(idx);
+                    if (focusIdx === idx) replayFocus();
+                    anyUpdated = true;
+                  }
+                } else {
+                  renderArtboardBar(idx);
+                }
+              });
+              if (anyUpdated) showToast('检测到源文件更新，画布已热重载');
+            }
+            if (st.maxDuration && st.maxDuration !== MAX_DUR) {
+              MAX_DUR = st.maxDuration;
+              document.getElementById('time-range').max = String(MAX_DUR);
+            }
+          }
+        } catch (err) {
+          pill.classList.remove('live');
+          pill.classList.add('offline');
+          pillText.textContent = '服务已断开';
+        }
+      }, 1200);
+    }
+
+    /* ---------- Boot ---------- */
+    const prefs = loadJson(PREFS_KEY, {});
+    autoAvoidOverlap = prefs.autoAvoidOverlap !== false;
+    pinsVisible = prefs.pinsVisible !== false;
+    showResolvedPins = prefs.showResolvedPins === true;
+    pinLayout = prefs.pinLayout === 'rail' ? 'rail' : 'dots';
+    syncPinPrefsUI();
     setViewport(prefs.viewport || 375);
     applyDark(Boolean(prefs.dark));
-    renderAll();
+    applyAvoidOverlap(autoAvoidOverlap, false);
+    if (EMBEDDED_FB.meta && Object.keys(EMBEDDED_FB.meta).length) variantMeta = EMBEDDED_FB.meta;
+    const savedLayout = loadJson(LAYOUT_KEY, null);
+    if (savedLayout && savedLayout.artboardPos && Object.keys(savedLayout.artboardPos).length) {
+      artboardPos = savedLayout.artboardPos;
+      if (savedLayout.cam) cam = savedLayout.cam;
+    } else {
+      variants.forEach((v, idx) => {
+        const mp = getMeta(v.key).pos;
+        artboardPos[idx] = (mp && typeof mp.x === 'number') ? mp : { x: idx * ((prefs.viewport || 375) + 64), y: 0 };
+      });
+    }
+    function syncTopbarOffset() {
+      const tb = document.getElementById('topbar');
+      if (!tb) return;
+      const bottom = Math.ceil(tb.getBoundingClientRect().bottom + 10);
+      document.documentElement.style.setProperty('--topbar-bottom', bottom + 'px');
+    }
+    syncTopbarOffset();
+    if (window.ResizeObserver) {
+      new ResizeObserver(syncTopbarOffset).observe(document.getElementById('topbar'));
+    } else {
+      window.addEventListener('resize', syncTopbarOffset);
+    }
+    setTool('browse');
+    renderAllArtboards();
+    if (autoAvoidOverlap && hasArtboardOverlap()) {
+      autoArrange(true);
+    } else if (savedLayout && savedLayout.cam) {
+      applyCamera();
+    } else {
+      if (variants.some(v => isPatchVariant(v))) autoArrange(true);
+      else fitAll();
+    }
+    syncOverlapUI();
+    initServerAndPoll();
   </script>
 </body>
 </html>
@@ -605,52 +4696,424 @@ def _detect_duration(snippets: list[str]) -> float:
     return round(max(found) if found else 12.0, 1)
 
 
-def build_preview(
+def _workspace_key(input_paths: list[Path], title: str) -> str:
+    joined = "|".join(str(p.resolve()) for p in input_paths) + "|" + title
+    return hashlib.sha1(joined.encode("utf-8")).hexdigest()[:12]
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _sha1_text(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+_PATCH_COMMENT_RE = re.compile(r"^\s*<!--\s*wxsvg-patch:\s*(\{[\s\S]*?\})\s*-->\s*", re.I)
+_TAG_TOKEN_RE = re.compile(
+    r'<!--[\s\S]*?-->|</?(?:section|svg)\b(?:[^"\'>]|"[^"]*"|\'[^\']*\')*>',
+    re.I,
+)
+
+
+def _sha1_norm(text: str) -> str:
+    norm = re.sub(r"\s+", " ", text).strip()
+    return _sha1_text(norm)
+
+
+def _strip_patch_comment(raw: str) -> str:
+    return _PATCH_COMMENT_RE.sub("", raw, count=1).strip()
+
+
+def _scan_direct_blocks(text: str, offset: int = 0) -> list[tuple[int, int, str]]:
+    stack: list[tuple[str, int]] = []
+    blocks: list[tuple[int, int, str]] = []
+    for m in _TAG_TOKEN_RE.finditer(text):
+        tok = m.group(0)
+        if tok.startswith("<!--"):
+            continue
+        is_close = tok.startswith("</")
+        tm = re.match(r"</?(section|svg)\b", tok, re.I)
+        if not tm:
+            continue
+        tag = tm.group(1).lower()
+        if is_close:
+            for i in range(len(stack) - 1, -1, -1):
+                if stack[i][0] == tag:
+                    _, start_pos = stack[i]
+                    del stack[i:]
+                    if not stack:
+                        blocks.append((offset + start_pos, offset + m.end(), tag))
+                    break
+        elif tok.rstrip().endswith("/>"):
+            if not stack:
+                blocks.append((offset + m.start(), offset + m.end(), tag))
+        else:
+            stack.append((tag, m.start()))
+    return blocks
+
+
+def _find_module_spans(raw: str) -> tuple[str, list[tuple[int, int, str]]]:
+    top = _scan_direct_blocks(raw, 0)
+    if len(top) == 1 and top[0][2] == "section":
+        s, e, _ = top[0]
+        open_end = raw.find(">", s)
+        close_start = raw.rfind("</", s, e)
+        if open_end >= 0 and close_start > open_end:
+            inner = _scan_direct_blocks(raw[open_end + 1 : close_start], open_end + 1)
+            if len(inner) >= 2:
+                return "inner", inner
+    return "root", top
+
+
+def _resolve_patch_parent(raw_parent: str, patch_path: Path, all_paths: list[Path]) -> str:
+    if not raw_parent:
+        return ""
+    p = Path(raw_parent)
+    all_resolved = {str(ap.resolve()): ap.resolve() for ap in all_paths}
+    if p.is_absolute():
+        rp = str(p.resolve())
+        return rp if rp in all_resolved else ""
+    rel_cand = str((patch_path.parent / p).resolve())
+    if rel_cand in all_resolved:
+        return rel_cand
+    by_name = [k for k, ap in all_resolved.items() if ap.name == p.name]
+    return by_name[0] if len(by_name) == 1 else ""
+
+
+def _parse_patch_meta(raw: str, patch_path: Path, all_paths: list[Path]) -> dict | None:
+    m = _PATCH_COMMENT_RE.match(raw)
+    if not m:
+        return None
+    try:
+        data = json.loads(m.group(1))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw_parent = str(data.get("parent") or "").strip()
+    parent_key = _resolve_patch_parent(raw_parent, patch_path, all_paths)
+    try:
+        t_idx = max(0, int(data.get("targetIndex") or 0))
+    except (TypeError, ValueError):
+        t_idx = 0
+    return {
+        "parent": raw_parent,
+        "parentKey": parent_key,
+        "targetIndex": t_idx,
+        "targetKind": str(data.get("targetKind") or "auto"),
+        "targetLabel": str(data.get("targetLabel") or f"模块 {t_idx + 1}"),
+        "targetSha": str(data.get("targetSha") or ""),
+    }
+
+
+def _default_state() -> dict:
+    return {"schema": 1, "revision": 0, "comments": [], "meta": {}}
+
+
+def _load_comments(comments_path: Path) -> list[dict]:
+    if not comments_path.is_file():
+        return []
+    try:
+        data = json.loads(comments_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_comments(comments_path: Path, comments: list[dict]) -> None:
+    _atomic_write_text(comments_path, json.dumps(comments, ensure_ascii=False, indent=2))
+
+
+def _load_state(state_path: Path, comments_path: Path | None = None) -> dict:
+    if state_path.is_file():
+        try:
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "schema": int(data.get("schema") or 1),
+                    "revision": int(data.get("revision") or 0),
+                    "comments": data.get("comments") if isinstance(data.get("comments"), list) else [],
+                    "meta": data.get("meta") if isinstance(data.get("meta"), dict) else {},
+                }
+        except Exception:
+            pass
+    state = _default_state()
+    if comments_path is not None:
+        legacy = _load_comments(comments_path)
+        if legacy:
+            state["comments"] = legacy
+            state["revision"] = 1
+    return state
+
+
+def _save_state(state_path: Path, state: dict, comments_path: Path | None = None) -> None:
+    _atomic_write_text(state_path, json.dumps(state, ensure_ascii=False, indent=2))
+    if comments_path is not None:
+        _save_comments(comments_path, state.get("comments", []))
+
+
+def _is_generated_canvas_file(path: Path) -> bool:
+    try:
+        head = path.read_text(encoding="utf-8", errors="ignore")[:65536]
+        return (
+            'name="wxsvg-canvas"' in head
+            or 'id="wxsvg-feedback-data"' in head
+            or "id='canvas-viewport'" in head
+            or 'id="canvas-viewport"' in head
+        )
+    except OSError:
+        return True
+
+
+def _discover_inputs(
+    explicit_inputs: list[Path],
+    watch_dirs: list[Path] | None = None,
+    exclude_paths: set[Path] | None = None,
+) -> tuple[list[Path], dict[str, str]]:
+    excluded = {p.resolve() for p in (exclude_paths or set())}
+    groups: dict[str, str] = {}
+    found: dict[str, Path] = {}
+
+    def add_file(p: Path, group: str = "") -> None:
+        rp = p.resolve()
+        key = str(rp)
+        if rp in excluded or key in found:
+            return
+        found[key] = rp
+        if group:
+            groups[key] = group
+
+    for item in explicit_inputs:
+        rp = item.resolve()
+        if rp.is_dir():
+            for child in sorted(rp.rglob("*")):
+                if not child.is_file() or child.suffix.lower() not in SUPPORTED_EXTS:
+                    continue
+                if any(part.startswith(".") or part in SKIP_DIRS for part in child.relative_to(rp).parts):
+                    continue
+                if child.resolve() in excluded or _is_generated_canvas_file(child):
+                    continue
+                rel_parent = child.relative_to(rp).parent
+                grp = "" if str(rel_parent) == "." else rel_parent.as_posix()
+                add_file(child, grp)
+        elif rp.is_file():
+            add_file(rp, "")
+
+    for wdir in watch_dirs or []:
+        rp = wdir.resolve()
+        if not rp.is_dir():
+            continue
+        for child in sorted(rp.rglob("*")):
+            if not child.is_file() or child.suffix.lower() not in SUPPORTED_EXTS:
+                continue
+            if any(part.startswith(".") or part in SKIP_DIRS for part in child.relative_to(rp).parts):
+                continue
+            if child.resolve() in excluded or _is_generated_canvas_file(child):
+                continue
+            rel_parent = child.relative_to(rp).parent
+            grp = "" if str(rel_parent) == "." else rel_parent.as_posix()
+            add_file(child, grp)
+
+    ordered = sorted(found.values(), key=lambda p: (groups.get(str(p), ""), p.name.lower(), str(p)))
+    return ordered, groups
+
+
+def _load_trash_manifest(trash_dir: Path) -> list[dict]:
+    manifest_path = trash_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return []
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
+        trash_resolved = trash_dir.resolve()
+        valid: list[dict] = []
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            tname = str(entry.get("trashName") or "")
+            if not tname or "/" in tname or "\\" in tname or tname in (".", ".."):
+                continue
+            tpath = (trash_dir / tname).resolve()
+            if tpath.parent == trash_resolved and tpath.is_file():
+                valid.append(entry)
+        return valid
+    except Exception:
+        return []
+
+
+def _save_trash_manifest(trash_dir: Path, items: list[dict]) -> None:
+    trash_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(trash_dir / "manifest.json", json.dumps(items, ensure_ascii=False, indent=2))
+
+
+def _public_trash_items(items: list[dict], trash_dir: Path) -> list[dict]:
+    out: list[dict] = []
+    for entry in sorted(items, key=lambda x: x.get("trashedAt") or "", reverse=True):
+        bname = str(entry.get("bakTrashName") or "")
+        has_bak = bool(bname and (trash_dir / bname).is_file())
+        out.append(
+            {
+                "id": entry.get("id", ""),
+                "origPath": entry.get("origPath", ""),
+                "origName": Path(str(entry.get("origPath") or "")).name,
+                "label": entry.get("label", ""),
+                "group": entry.get("group", ""),
+                "sizeKb": entry.get("sizeKb", 0),
+                "decision": entry.get("decision", ""),
+                "hasBak": has_bak,
+                "trashedAt": entry.get("trashedAt", ""),
+            }
+        )
+    return out
+
+
+def _is_within_roots(target: Path, roots: list[Path]) -> bool:
+    rt = target.resolve()
+    for root in roots:
+        try:
+            rt.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _unlink_in_trash(trash_dir: Path, name: str) -> bool:
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return False
+    trash_resolved = trash_dir.resolve()
+    cand = trash_dir / name
+    if cand.is_symlink():
+        return False
+    resolved = cand.resolve()
+    if resolved.parent != trash_resolved or not resolved.is_file():
+        return False
+    resolved.unlink()
+    return True
+
+
+def _compute_version(
     input_paths: list[Path],
-    output_path: Path,
-    title: str,
+    comments_path: Path | None,
+    state_path: Path | None = None,
+    trash_dir: Path | None = None,
+) -> str:
+    h = hashlib.sha1()
+    for p in input_paths:
+        try:
+            st = p.stat()
+            h.update(f"{p.resolve()}:{st.st_mtime_ns}:{st.st_size};".encode("utf-8"))
+        except OSError:
+            h.update(f"{p}:missing;".encode("utf-8"))
+    if comments_path is not None:
+        try:
+            st = comments_path.stat()
+            h.update(f"C:{st.st_mtime_ns}:{st.st_size};".encode("utf-8"))
+        except OSError:
+            h.update(b"C:missing;")
+    if state_path is not None:
+        try:
+            st = state_path.stat()
+            h.update(f"S:{st.st_mtime_ns}:{st.st_size};".encode("utf-8"))
+        except OSError:
+            h.update(b"S:missing;")
+    if trash_dir is not None:
+        mp = trash_dir / "manifest.json"
+        try:
+            st = mp.stat()
+            h.update(f"T:{st.st_mtime_ns}:{st.st_size}".encode("utf-8"))
+        except OSError:
+            h.update(b"T:missing")
+    return h.hexdigest()[:12]
+
+
+def _collect_variants(
+    input_paths: list[Path],
     labels: list[str] | None = None,
-    full_article: bool = False,
-    duration: float | None = None,
-) -> dict:
+    groups: dict[str, str] | None = None,
+) -> tuple[list[dict], list[str]]:
     variants: list[dict] = []
     snippets: list[str] = []
-
     for idx, src in enumerate(input_paths):
-        raw = src.read_text(encoding="utf-8")
+        resolved = src.resolve()
+        raw = resolved.read_text(encoding="utf-8")
         snippet = _normalize_snippet(raw)
         snippets.append(snippet)
-        report = validate_file(src)
+        report = validate_file(resolved)
         if labels and idx < len(labels) and labels[idx].strip():
             label = labels[idx].strip()
         elif len(input_paths) == 1:
             label = "主方案"
         else:
-            label = f"方案 {chr(65 + idx)} ({src.stem})"
+            prefix = chr(65 + idx) if idx < 26 else str(idx + 1)
+            label = f"方案 {prefix} ({resolved.stem})"
+        key = str(resolved)
+        patch_meta = _parse_patch_meta(raw, resolved, input_paths)
         variants.append(
             {
+                "key": key,
                 "label": label,
-                "file": str(src),
+                "file": key,
+                "group": (groups or {}).get(key, ""),
+                "sha": _sha1_text(raw),
                 "snippet": snippet,
+                "patch": patch_meta,
                 "report": report,
             }
         )
+    return variants, snippets
 
+
+def _render_html(
+    input_paths: list[Path],
+    title: str,
+    labels: list[str] | None = None,
+    full_article: bool = False,
+    duration: float | None = None,
+    server_enabled: bool = False,
+    server_version: str = "",
+    groups: dict[str, str] | None = None,
+    initial_state: dict | None = None,
+) -> tuple[str, dict]:
+    variants, snippets = _collect_variants(input_paths, labels=labels, groups=groups)
     max_dur = round(duration, 1) if duration is not None else _detect_duration(snippets)
+    state_obj = initial_state or _default_state()
     variants_json = json.dumps(variants, ensure_ascii=False).replace("</", "<\\/")
-    page = TEMPLATE.format(
-        title=html.escape(title),
-        variant_count=len(variants),
-        max_dur=max_dur,
-        variants_json=variants_json,
-        full_article_json="true" if full_article else "false",
+    feedback_json = json.dumps(
+        {
+            "schema": 1,
+            "title": title,
+            "revision": int(state_obj.get("revision") or 0),
+            "comments": state_obj.get("comments") or [],
+            "meta": state_obj.get("meta") or {},
+        },
+        ensure_ascii=False,
+    ).replace("</", "<\\/")
+    server_cfg = {
+        "enabled": server_enabled,
+        "version": server_version,
+        "revision": int(state_obj.get("revision") or 0),
+    }
+    page = (
+        HTML_TEMPLATE.replace("__TITLE__", html.escape(title))
+        .replace("__TITLE_JSON__", json.dumps(title, ensure_ascii=False).replace("</", "<\\/"))
+        .replace("__MAX_DUR__", str(max_dur))
+        .replace("__VARIANTS_JSON__", variants_json)
+        .replace("__FEEDBACK_JSON__", feedback_json)
+        .replace("__FULL_ARTICLE_JSON__", "true" if full_article else "false")
+        .replace("__WORKSPACE_KEY_JSON__", json.dumps(_workspace_key(input_paths, title)))
+        .replace("__SERVER_CFG_JSON__", json.dumps(server_cfg))
     )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(page, encoding="utf-8")
-
-    return {
+    summary = {
         "ok": all(v["report"]["ok"] for v in variants),
-        "output": str(output_path),
         "variant_count": len(variants),
         "full_article": full_article,
         "max_duration": max_dur,
@@ -658,43 +5121,1255 @@ def build_preview(
             {
                 "label": v["label"],
                 "file": v["file"],
+                "group": v["group"],
                 "size_kb": v["report"]["size_kb"],
                 "error_count": v["report"]["error_count"],
                 "warning_count": v["report"]["warning_count"],
+                "local_data_images": len(DATA_IMG_RE.findall(v["snippet"])),
             }
             for v in variants
         ],
     }
+    return page, summary
+
+
+def build_preview(
+    input_paths: list[Path],
+    output_path: Path,
+    title: str,
+    labels: list[str] | None = None,
+    full_article: bool = False,
+    duration: float | None = None,
+    groups: dict[str, str] | None = None,
+    initial_state: dict | None = None,
+) -> dict:
+    page, summary = _render_html(
+        input_paths,
+        title=title,
+        labels=labels,
+        full_article=full_article,
+        duration=duration,
+        server_enabled=False,
+        groups=groups,
+        initial_state=initial_state,
+    )
+    _atomic_write_text(output_path, page)
+    summary["output"] = str(output_path.resolve())
+    return summary
+
+
+def _pick_free_port(preferred: int) -> int:
+    for port in range(preferred, preferred + 30):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def serve_canvas(
+    raw_inputs: list[Path],
+    output_path: Path | None,
+    title: str,
+    labels: list[str] | None,
+    full_article: bool,
+    duration: float | None,
+    comments_path: Path,
+    state_path: Path,
+    assets_dir: Path,
+    watch_dirs: list[Path],
+    port: int,
+    open_browser: bool,
+    trash_dir: Path | None = None,
+) -> int:
+    excluded = {output_path.resolve()} if output_path is not None else set()
+    trash_root = trash_dir if trash_dir is not None else (state_path.parent / DEFAULT_TRASH_DIR)
+    allowed_restore_roots: list[Path] = []
+    for cand_r in list(watch_dirs) + [(p if p.is_dir() else p.parent) for p in raw_inputs] + [state_path.parent]:
+        rr = cand_r.resolve()
+        if rr not in allowed_restore_roots:
+            allowed_restore_roots.append(rr)
+    lock = threading.Lock()
+    bound_port = _pick_free_port(port)
+    url = f"http://127.0.0.1:{bound_port}/"
+
+    def scan_now() -> tuple[list[Path], dict[str, str]]:
+        return _discover_inputs(raw_inputs, watch_dirs=watch_dirs, exclude_paths=excluded)
+
+    def rebuild_snapshot_locked(paths_now: list[Path], groups_now: dict[str, str], st: dict) -> None:
+        if output_path is not None:
+            build_preview(
+                paths_now,
+                output_path,
+                title,
+                labels,
+                full_article,
+                duration,
+                groups=groups_now,
+                initial_state=st,
+            )
+
+    resolved_inputs, groups_map = scan_now()
+    init_state = _load_state(state_path, comments_path)
+    if not state_path.is_file():
+        _save_state(state_path, init_state, comments_path)
+
+    if output_path is not None:
+        build_preview(
+            resolved_inputs,
+            output_path,
+            title,
+            labels,
+            full_article,
+            duration,
+            groups=groups_map,
+            initial_state=init_state,
+        )
+
+    state_cache: dict = {"version": "", "variants": [], "max_dur": 12.0}
+    notify_cfg = _detect_antigravity_notify()
+
+    def get_cached_state(paths_now: list[Path], groups_now: dict[str, str], ver: str) -> tuple[list[dict], float]:
+        if state_cache["version"] != ver:
+            variants, snippets = _collect_variants(paths_now, labels=labels, groups=groups_now)
+            max_dur = round(duration, 1) if duration is not None else _detect_duration(snippets)
+            state_cache["version"] = ver
+            state_cache["variants"] = variants
+            state_cache["max_dur"] = max_dur
+        return state_cache["variants"], state_cache["max_dur"]
+
+    static_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".ico", ".bmp", ".woff", ".woff2"}
+    static_roots: list[Path] = []
+    for cand_root in ([output_path.parent] if output_path is not None else []) + list(watch_dirs) + [
+        (p if p.is_dir() else p.parent) for p in raw_inputs
+    ]:
+        rp = cand_root.absolute()
+        if rp not in static_roots:
+            static_roots.append(rp)
+
+    def _move_files_to_trash_locked(
+        targets: list[Path],
+        paths_now: list[Path],
+        groups_now: dict[str, str],
+        st: dict,
+    ) -> tuple[list[str], list[dict]]:
+        cur_ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+        variants_now, _ = get_cached_state(paths_now, groups_now, cur_ver)
+        v_by_key = {v["key"]: v for v in variants_now}
+        manifest = _load_trash_manifest(trash_root)
+        trash_root.mkdir(parents=True, exist_ok=True)
+        trashed_keys: list[str] = []
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for target in targets:
+            tk = str(target)
+            if not target.is_file():
+                continue
+            tid = f"tr_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
+            trash_name = f"{tid}__{target.name}"
+            bak_path = target.with_suffix(target.suffix + ".bak")
+            bak_trash_name = ""
+            size_kb = round(target.stat().st_size / 1024.0, 1)
+            shutil.move(str(target), str(trash_root / trash_name))
+            if bak_path.is_file():
+                bak_trash_name = f"{tid}__{bak_path.name}"
+                shutil.move(str(bak_path), str(trash_root / bak_trash_name))
+            saved_meta = st["meta"].pop(tk, None)
+            for mv in st["meta"].values():
+                if isinstance(mv, dict) and mv.get("parent") == tk:
+                    mv["parent"] = ""
+            kept_comments: list[dict] = []
+            removed_comments: list[dict] = []
+            for c in st["comments"]:
+                sf = str(c.get("sourceFile") or "")
+                same = False
+                if sf:
+                    try:
+                        same = Path(sf).resolve() == target.resolve()
+                    except OSError:
+                        same = sf == tk
+                if same:
+                    removed_comments.append(c)
+                else:
+                    kept_comments.append(c)
+            st["comments"] = kept_comments
+            vinfo = v_by_key.get(tk, {})
+            manifest.append(
+                {
+                    "id": tid,
+                    "origPath": tk,
+                    "trashName": trash_name,
+                    "bakTrashName": bak_trash_name,
+                    "label": vinfo.get("label") or target.stem,
+                    "group": vinfo.get("group") or groups_now.get(tk, ""),
+                    "sizeKb": size_kb,
+                    "decision": (saved_meta or {}).get("decision", "") if isinstance(saved_meta, dict) else "",
+                    "savedMeta": saved_meta,
+                    "savedComments": removed_comments,
+                    "trashedAt": now_iso,
+                }
+            )
+            trashed_keys.append(tk)
+        _save_trash_manifest(trash_root, manifest)
+        return trashed_keys, manifest
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+        def _send_json(self, payload: dict, status: int = 200) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length <= 0:
+                return {}
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+
+        def _check_revision(self, state: dict, expected) -> bool:
+            if expected is None or expected == "":
+                return True
+            try:
+                return int(expected) == int(state.get("revision") or 0)
+            except (TypeError, ValueError):
+                return True
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/" or parsed.path == "/index.html":
+                with lock:
+                    paths_now, groups_now = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                    page, _ = _render_html(
+                        paths_now,
+                        title=title,
+                        labels=labels,
+                        full_article=full_article,
+                        duration=duration,
+                        server_enabled=True,
+                        server_version=ver,
+                        groups=groups_now,
+                        initial_state=st,
+                    )
+                body = page.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if parsed.path == "/api/comments":
+                with lock:
+                    st = _load_state(state_path, comments_path)
+                self._send_json({"ok": True, "comments": st["comments"], "revision": st["revision"]})
+                return
+
+            if parsed.path == "/api/trash":
+                with lock:
+                    items = _load_trash_manifest(trash_root)
+                self._send_json({"ok": True, "items": _public_trash_items(items, trash_root)})
+                return
+
+            if parsed.path == "/api/state":
+                with lock:
+                    paths_now, groups_now = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    trash_items = _load_trash_manifest(trash_root)
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                    variants, max_dur = get_cached_state(paths_now, groups_now, ver)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "version": ver,
+                        "revision": st["revision"],
+                        "comments": st["comments"],
+                        "meta": st["meta"],
+                        "variants": variants,
+                        "maxDuration": max_dur,
+                        "trashCount": len(trash_items),
+                    }
+                )
+                return
+
+            rel_raw = urllib.parse.unquote(parsed.path).lstrip("/")
+            if rel_raw and "\\" not in rel_raw and "\x00" not in rel_raw:
+                rel_parts = [p for p in rel_raw.split("/") if p not in ("", ".")]
+                if rel_parts and ".." not in rel_parts:
+                    suffix = Path(rel_parts[-1]).suffix.lower()
+                    if suffix in static_exts:
+                        for root in static_roots:
+                            cand = root.joinpath(*rel_parts)
+                            if cand.is_file():
+                                try:
+                                    data = cand.read_bytes()
+                                except OSError:
+                                    continue
+                                mime = mimetypes.guess_type(cand.name)[0] or "application/octet-stream"
+                                self.send_response(200)
+                                self.send_header("Content-Type", mime)
+                                self.send_header("Cache-Control", "max-age=300")
+                                self.send_header("Content-Length", str(len(data)))
+                                self.end_headers()
+                                self.wfile.write(data)
+                                return
+
+            self._send_json({"ok": False, "error": "not found"}, 404)
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            try:
+                data = self._read_json()
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"invalid json: {exc}"}, 400)
+                return
+
+            if parsed.path == "/api/comments":
+                text = str(data.get("text") or "").strip()
+                if not text:
+                    self._send_json({"ok": False, "error": "empty comment"}, 400)
+                    return
+                send_now = bool(data.get("sendNow", True))
+                with lock:
+                    paths_now, _ = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    item = {
+                        "id": f"c_{uuid.uuid4().hex[:10]}",
+                        "variantIndex": int(data.get("variantIndex") or 0),
+                        "variantLabel": str(data.get("variantLabel") or ""),
+                        "sourceFile": str(data.get("sourceFile") or ""),
+                        "xPct": float(data.get("xPct") or 0),
+                        "yPct": float(data.get("yPct") or 0),
+                        "targetSummary": str(data.get("targetSummary") or ""),
+                        "mode": "branch" if str(data.get("mode") or "").strip().lower() == "branch" else "edit",
+                        "text": text,
+                        "status": "pending",
+                        "delivery": "draft",
+                        "reply": "",
+                        "createdAt": datetime.now(timezone.utc).isoformat(),
+                    }
+                    if item["mode"] == "branch":
+                        try:
+                            item["branchCount"] = max(2, min(5, int(data.get("branchCount") or 3)))
+                        except (TypeError, ValueError):
+                            item["branchCount"] = 3
+                        bscope = str(data.get("branchScope") or "").strip().lower()
+                        item["branchScope"] = "full" if bscope == "full" else "patch"
+                    if bool(data.get("wholeCard")):
+                        item["wholeCard"] = True
+                    raw_region = data.get("region")
+                    if isinstance(raw_region, dict):
+                        try:
+                            rw = float(raw_region.get("wPct") or 0)
+                            rh = float(raw_region.get("hPct") or 0)
+                            if rw > 0 and rh > 0:
+                                item["region"] = {
+                                    "xPct": round(max(0.0, min(100.0, float(raw_region.get("xPct") or 0))), 2),
+                                    "yPct": round(max(0.0, min(100.0, float(raw_region.get("yPct") or 0))), 2),
+                                    "wPct": round(max(0.1, min(100.0, rw)), 2),
+                                    "hPct": round(max(0.1, min(100.0, rh)), 2),
+                                }
+                        except (TypeError, ValueError):
+                            pass
+                    st["comments"].append(item)
+                    st["revision"] = int(st.get("revision") or 0) + 1
+                    _save_state(state_path, st, comments_path)
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                if not send_now:
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "comment": item,
+                            "comments": st["comments"],
+                            "revision": st["revision"],
+                            "version": ver,
+                            "notify": {"mode": "draft", "ok": False, "queued": True},
+                        }
+                    )
+                    return
+                notify = (
+                    _push_comment_via_agentapi(notify_cfg, item, comments_path, state_path)
+                    if notify_cfg["enabled"]
+                    else {"mode": "file", "ok": False, "skipped": True}
+                )
+                if notify.get("ok") or notify.get("skipped"):
+                    with lock:
+                        paths_now, _ = scan_now()
+                        st = _load_state(state_path, comments_path)
+                        now_iso = datetime.now(timezone.utc).isoformat()
+                        cur = next((c for c in st["comments"] if c.get("id") == item["id"]), None)
+                        if cur is not None:
+                            cur["delivery"] = "sent"
+                            cur["sentAt"] = now_iso
+                            item = cur
+                            st["revision"] = int(st.get("revision") or 0) + 1
+                            _save_state(state_path, st, comments_path)
+                        ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "comment": item,
+                        "comments": st["comments"],
+                        "revision": st["revision"],
+                        "version": ver,
+                        "notify": notify,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/comments/send":
+                req_ids = data.get("ids")
+                id_set = {str(x) for x in req_ids if x} if isinstance(req_ids, list) else None
+                with lock:
+                    paths_now, _ = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    targets = [
+                        c
+                        for c in st["comments"]
+                        if c.get("status") != "resolved"
+                        and (c.get("id") in id_set if id_set is not None else c.get("delivery") != "sent")
+                    ]
+                    if not targets:
+                        self._send_json({"ok": False, "error": "no queued comments"}, 400)
+                        return
+                    targets_snap = [dict(c) for c in targets]
+                    target_ids = [str(c.get("id")) for c in targets_snap if c.get("id")]
+                notify = (
+                    _push_comments_batch_via_agentapi(notify_cfg, targets_snap, comments_path, state_path)
+                    if notify_cfg["enabled"]
+                    else {"mode": "file", "ok": False, "skipped": True}
+                )
+                if notify.get("ok") or notify.get("skipped"):
+                    with lock:
+                        paths_now, _ = scan_now()
+                        st = _load_state(state_path, comments_path)
+                        now_iso = datetime.now(timezone.utc).isoformat()
+                        changed = False
+                        for c in st["comments"]:
+                            if str(c.get("id")) in target_ids and c.get("status") != "resolved":
+                                c["delivery"] = "sent"
+                                c["sentAt"] = now_iso
+                                changed = True
+                        if changed:
+                            st["revision"] = int(st.get("revision") or 0) + 1
+                            _save_state(state_path, st, comments_path)
+                        ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                else:
+                    with lock:
+                        paths_now, _ = scan_now()
+                        st = _load_state(state_path, comments_path)
+                        ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "sentIds": target_ids,
+                        "sentCount": len(target_ids),
+                        "comments": st["comments"],
+                        "revision": st["revision"],
+                        "version": ver,
+                        "notify": notify,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/comments/clear-resolved":
+                with lock:
+                    paths_now, _ = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    before = len(st["comments"])
+                    st["comments"] = [c for c in st["comments"] if c.get("status") != "resolved"]
+                    removed = before - len(st["comments"])
+                    if removed:
+                        st["revision"] = int(st.get("revision") or 0) + 1
+                        _save_state(state_path, st, comments_path)
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "removedCount": removed,
+                        "comments": st["comments"],
+                        "revision": st["revision"],
+                        "version": ver,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/trash":
+                req_keys = data.get("keys")
+                if not isinstance(req_keys, list) or not req_keys:
+                    self._send_json({"ok": False, "error": "keys list required"}, 400)
+                    return
+                with lock:
+                    paths_now, groups_now = scan_now()
+                    allowed_now = {str(p): p for p in paths_now}
+                    targets: list[Path] = []
+                    for rk in req_keys:
+                        ks = str(rk or "")
+                        if ks not in allowed_now:
+                            self._send_json({"ok": False, "error": f"file not in allowlist: {ks}"}, 403)
+                            return
+                        targets.append(allowed_now[ks])
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    trashed_keys, manifest = _move_files_to_trash_locked(targets, paths_now, groups_now, st)
+                    st["revision"] = int(st.get("revision") or 0) + 1
+                    _save_state(state_path, st, comments_path)
+                    paths_after, groups_after = scan_now()
+                    rebuild_snapshot_locked(paths_after, groups_after, st)
+                    ver = _compute_version(paths_after, comments_path, state_path, trash_root)
+                    variants_after, _ = get_cached_state(paths_after, groups_after, ver)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "trashedKeys": trashed_keys,
+                        "trash": _public_trash_items(manifest, trash_root),
+                        "state": st,
+                        "variants": variants_after,
+                        "version": ver,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/merge-patch":
+                patch_key = str(data.get("key") or "")
+                trash_siblings = bool(data.get("trashSiblings", True))
+                force = bool(data.get("force", False))
+                if not patch_key:
+                    self._send_json({"ok": False, "error": "key required"}, 400)
+                    return
+                with lock:
+                    paths_now, groups_now = scan_now()
+                    allowed_now = {str(p): p for p in paths_now}
+                    if patch_key not in allowed_now:
+                        self._send_json({"ok": False, "error": "patch file not in allowlist"}, 403)
+                        return
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    patch_path = allowed_now[patch_key]
+                    patch_raw = patch_path.read_text(encoding="utf-8")
+                    pmeta = _parse_patch_meta(patch_raw, patch_path, paths_now)
+                    if not pmeta:
+                        self._send_json({"ok": False, "error": "not a valid wxsvg-patch file"}, 400)
+                        return
+                    parent_key = pmeta.get("parentKey") or ""
+                    if not parent_key or parent_key not in allowed_now:
+                        self._send_json({"ok": False, "error": "parent file not found in workspace"}, 404)
+                        return
+                    parent_path = allowed_now[parent_key]
+                    parent_raw = parent_path.read_text(encoding="utf-8")
+                    _, spans = _find_module_spans(parent_raw)
+                    t_idx = int(pmeta.get("targetIndex") or 0)
+                    if t_idx < 0 or t_idx >= len(spans):
+                        self._send_json(
+                            {"ok": False, "error": f"target module index {t_idx} out of range (0..{max(0, len(spans) - 1)})"},
+                            400,
+                        )
+                        return
+                    start, end, _ = spans[t_idx]
+                    old_block = parent_raw[start:end]
+                    expected_sha = str(pmeta.get("targetSha") or "")
+                    if expected_sha and not force and _sha1_norm(old_block) != expected_sha:
+                        self._send_json(
+                            {
+                                "ok": False,
+                                "error": "target_conflict",
+                                "message": f"原稿 {parent_path.name} 的「{pmeta.get('targetLabel')}」自衍生后已被修改",
+                            },
+                            409,
+                        )
+                        return
+                    clean_patch = _strip_patch_comment(patch_raw)
+                    bak = parent_path.with_suffix(parent_path.suffix + ".bak")
+                    shutil.copy2(parent_path, bak)
+                    merged_raw = parent_raw[:start] + clean_patch + parent_raw[end:]
+                    _atomic_write_text(parent_path, merged_raw)
+                    report = validate_file(parent_path)
+                    trashed_keys: list[str] = []
+                    manifest = _load_trash_manifest(trash_root)
+                    if trash_siblings:
+                        to_trash: list[Path] = []
+                        for ap in paths_now:
+                            if ap == parent_path:
+                                continue
+                            if ap == patch_path:
+                                to_trash.append(ap)
+                                continue
+                            try:
+                                ap_raw = ap.read_text(encoding="utf-8")
+                            except OSError:
+                                continue
+                            am = _parse_patch_meta(ap_raw, ap, paths_now)
+                            if am and am.get("parentKey") == parent_key and int(am.get("targetIndex") or 0) == t_idx:
+                                to_trash.append(ap)
+                        if to_trash:
+                            trashed_keys, manifest = _move_files_to_trash_locked(to_trash, paths_now, groups_now, st)
+                    st["revision"] = int(st.get("revision") or 0) + 1
+                    _save_state(state_path, st, comments_path)
+                    paths_after, groups_after = scan_now()
+                    rebuild_snapshot_locked(paths_after, groups_after, st)
+                    ver = _compute_version(paths_after, comments_path, state_path, trash_root)
+                    variants_after, _ = get_cached_state(paths_after, groups_after, ver)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "parentKey": parent_key,
+                        "backup": str(bak.name),
+                        "report": report,
+                        "trashedKeys": trashed_keys,
+                        "trash": _public_trash_items(manifest, trash_root),
+                        "state": st,
+                        "variants": variants_after,
+                        "version": ver,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/trash/restore":
+                tid = str(data.get("id") or "")
+                if not tid:
+                    self._send_json({"ok": False, "error": "id required"}, 400)
+                    return
+                with lock:
+                    manifest = _load_trash_manifest(trash_root)
+                    entry = next((x for x in manifest if x.get("id") == tid), None)
+                    if not entry:
+                        self._send_json({"ok": False, "error": "trash item not found"}, 404)
+                        return
+                    orig_path = Path(str(entry.get("origPath") or ""))
+                    if not _is_within_roots(orig_path, allowed_restore_roots):
+                        self._send_json({"ok": False, "error": "restore path outside workspace"}, 403)
+                        return
+                    if orig_path.exists():
+                        self._send_json({"ok": False, "error": f"原路径已存在同名文件：{orig_path.name}"}, 409)
+                        return
+                    src_trash = (trash_root / str(entry.get("trashName") or "")).resolve()
+                    if src_trash.parent != trash_root.resolve() or not src_trash.is_file():
+                        self._send_json({"ok": False, "error": "trashed file missing"}, 404)
+                        return
+                    orig_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src_trash), str(orig_path))
+                    bname = str(entry.get("bakTrashName") or "")
+                    if bname:
+                        bak_src = (trash_root / bname).resolve()
+                        bak_dst = orig_path.with_suffix(orig_path.suffix + ".bak")
+                        if bak_src.parent == trash_root.resolve() and bak_src.is_file() and not bak_dst.exists():
+                            shutil.move(str(bak_src), str(bak_dst))
+                    st = _load_state(state_path, comments_path)
+                    orig_key = str(orig_path.resolve())
+                    if isinstance(entry.get("savedMeta"), dict) and orig_key not in st["meta"]:
+                        st["meta"][orig_key] = entry["savedMeta"]
+                    saved_comments = entry.get("savedComments")
+                    if isinstance(saved_comments, list) and saved_comments:
+                        existing_ids = {c.get("id") for c in st["comments"]}
+                        for c in saved_comments:
+                            if isinstance(c, dict) and c.get("id") not in existing_ids:
+                                st["comments"].append(c)
+                    st["revision"] = int(st.get("revision") or 0) + 1
+                    manifest = [x for x in manifest if x.get("id") != tid]
+                    _save_trash_manifest(trash_root, manifest)
+                    _save_state(state_path, st, comments_path)
+                    paths_after, groups_after = scan_now()
+                    rebuild_snapshot_locked(paths_after, groups_after, st)
+                    ver = _compute_version(paths_after, comments_path, state_path, trash_root)
+                    variants_after, _ = get_cached_state(paths_after, groups_after, ver)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "restoredLabel": entry.get("label") or orig_path.stem,
+                        "trash": _public_trash_items(manifest, trash_root),
+                        "state": st,
+                        "variants": variants_after,
+                        "version": ver,
+                    }
+                )
+                return
+
+            if parsed.path == "/api/trash/empty":
+                with lock:
+                    manifest = _load_trash_manifest(trash_root)
+                    purged = 0
+                    for entry in manifest:
+                        if _unlink_in_trash(trash_root, str(entry.get("trashName") or "")):
+                            purged += 1
+                        _unlink_in_trash(trash_root, str(entry.get("bakTrashName") or ""))
+                    _save_trash_manifest(trash_root, [])
+                    paths_now, _ = scan_now()
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json({"ok": True, "purged": purged, "trash": [], "version": ver})
+                return
+
+            if parsed.path == "/api/save-variant":
+                file_key = str(data.get("file") or "")
+                snippet = data.get("snippet")
+                expected_sha = str(data.get("expectedSha") or "")
+                if not isinstance(snippet, str):
+                    self._send_json({"ok": False, "error": "invalid snippet"}, 400)
+                    return
+                with lock:
+                    paths_now, groups_now = scan_now()
+                    allowed_now = {str(p): p for p in paths_now}
+                    if file_key not in allowed_now:
+                        self._send_json({"ok": False, "error": "file not in allowlist"}, 403)
+                        return
+                    target = allowed_now[file_key]
+                    current_raw = target.read_text(encoding="utf-8")
+                    current_sha = _sha1_text(current_raw)
+                    if expected_sha and expected_sha != current_sha:
+                        self._send_json(
+                            {
+                                "ok": False,
+                                "error": "file_conflict",
+                                "diskSha": current_sha,
+                                "snippet": _normalize_snippet(current_raw),
+                                "report": validate_file(target),
+                            },
+                            409,
+                        )
+                        return
+                    bak = target.with_suffix(target.suffix + ".bak")
+                    shutil.copy2(target, bak)
+                    _atomic_write_text(target, snippet)
+                    new_sha = _sha1_text(snippet)
+                    report = validate_file(target)
+                    if output_path is not None:
+                        st = _load_state(state_path, comments_path)
+                        build_preview(
+                            paths_now,
+                            output_path,
+                            title,
+                            labels,
+                            full_article,
+                            duration,
+                            groups=groups_now,
+                            initial_state=st,
+                        )
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json(
+                    {"ok": True, "backup": str(bak.name), "sha": new_sha, "report": report, "version": ver}
+                )
+                return
+
+            if parsed.path == "/api/upload-asset":
+                raw_name = Path(str(data.get("filename") or "image.png")).name
+                safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name) or "image.png"
+                data_url = str(data.get("dataUrl") or "")
+                m = re.match(r"^data:([^;]+);base64,(.+)$", data_url, re.S)
+                if not m:
+                    self._send_json({"ok": False, "error": "invalid dataUrl"}, 400)
+                    return
+                mime, b64 = m.group(1), m.group(2)
+                if "." not in safe_name:
+                    ext = mimetypes.guess_extension(mime) or ".png"
+                    safe_name += ext
+                assets_dir.mkdir(parents=True, exist_ok=True)
+                dest = assets_dir / f"{int(time.time())}_{safe_name}"
+                dest.write_bytes(base64.b64decode(b64))
+                self._send_json({"ok": True, "savedPath": str(dest)})
+                return
+
+            self._send_json({"ok": False, "error": "not found"}, 404)
+
+        def do_PATCH(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            try:
+                data = self._read_json()
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"invalid json: {exc}"}, 400)
+                return
+
+            if parsed.path == "/api/meta":
+                key = str(data.get("key") or "")
+                patch = data.get("patch")
+                if not key or not isinstance(patch, dict):
+                    self._send_json({"ok": False, "error": "key and patch object required"}, 400)
+                    return
+                with lock:
+                    paths_now, _ = scan_now()
+                    st = _load_state(state_path, comments_path)
+                    if not self._check_revision(st, data.get("expectedRevision")):
+                        self._send_json(
+                            {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                            409,
+                        )
+                        return
+                    entry = st["meta"].get(key)
+                    if not isinstance(entry, dict):
+                        entry = {"decision": "", "parent": "", "group": "", "note": "", "pos": None}
+                    if "decision" in patch:
+                        dec = str(patch["decision"] or "")
+                        entry["decision"] = dec if dec in VALID_DECISIONS else ""
+                    if "parent" in patch:
+                        entry["parent"] = str(patch["parent"] or "")
+                    if "group" in patch:
+                        entry["group"] = str(patch["group"] or "")
+                    if "note" in patch:
+                        entry["note"] = str(patch["note"] or "")
+                    if "pos" in patch:
+                        if patch["pos"] is None:
+                            entry["pos"] = None
+                        elif isinstance(patch["pos"], dict):
+                            entry["pos"] = {"x": float(patch["pos"].get("x") or 0), "y": float(patch["pos"].get("y") or 0)}
+                    st["meta"][key] = entry
+                    st["revision"] = int(st.get("revision") or 0) + 1
+                    _save_state(state_path, st, comments_path)
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json({"ok": True, "meta": st["meta"], "revision": st["revision"], "version": ver})
+                return
+
+            if not parsed.path.startswith("/api/comments/"):
+                self._send_json({"ok": False, "error": "not found"}, 404)
+                return
+            cid = urllib.parse.unquote(parsed.path.split("/api/comments/", 1)[1])
+            with lock:
+                paths_now, _ = scan_now()
+                st = _load_state(state_path, comments_path)
+                if not self._check_revision(st, data.get("expectedRevision")):
+                    self._send_json(
+                        {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                        409,
+                    )
+                    return
+                found = next((c for c in st["comments"] if c.get("id") == cid), None)
+                if not found:
+                    self._send_json({"ok": False, "error": "comment not found"}, 404)
+                    return
+                if "status" in data:
+                    found["status"] = "resolved" if data["status"] == "resolved" else "pending"
+                if "reply" in data:
+                    found["reply"] = str(data["reply"] or "")
+                if "text" in data:
+                    found["text"] = str(data["text"] or "")
+                found["updatedAt"] = datetime.now(timezone.utc).isoformat()
+                st["revision"] = int(st.get("revision") or 0) + 1
+                _save_state(state_path, st, comments_path)
+                ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+            self._send_json(
+                {
+                    "ok": True,
+                    "comment": found,
+                    "comments": st["comments"],
+                    "revision": st["revision"],
+                    "version": ver,
+                }
+            )
+
+        def do_DELETE(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path.startswith("/api/trash/"):
+                tid = urllib.parse.unquote(parsed.path.split("/api/trash/", 1)[1])
+                with lock:
+                    manifest = _load_trash_manifest(trash_root)
+                    entry = next((x for x in manifest if x.get("id") == tid), None)
+                    if not entry:
+                        self._send_json({"ok": False, "error": "trash item not found"}, 404)
+                        return
+                    _unlink_in_trash(trash_root, str(entry.get("trashName") or ""))
+                    _unlink_in_trash(trash_root, str(entry.get("bakTrashName") or ""))
+                    manifest = [x for x in manifest if x.get("id") != tid]
+                    _save_trash_manifest(trash_root, manifest)
+                    paths_now, _ = scan_now()
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                self._send_json({"ok": True, "trash": _public_trash_items(manifest, trash_root), "version": ver})
+                return
+            if not parsed.path.startswith("/api/comments/"):
+                self._send_json({"ok": False, "error": "not found"}, 404)
+                return
+            cid = urllib.parse.unquote(parsed.path.split("/api/comments/", 1)[1])
+            qs = urllib.parse.parse_qs(parsed.query)
+            expected_rev = qs.get("expectedRevision", [None])[0]
+            with lock:
+                paths_now, _ = scan_now()
+                st = _load_state(state_path, comments_path)
+                if not self._check_revision(st, expected_rev):
+                    self._send_json(
+                        {"ok": False, "error": "conflict", "revision": st["revision"], "state": st},
+                        409,
+                    )
+                    return
+                st["comments"] = [c for c in st["comments"] if c.get("id") != cid]
+                st["revision"] = int(st.get("revision") or 0) + 1
+                _save_state(state_path, st, comments_path)
+                ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+            self._send_json({"ok": True, "comments": st["comments"], "revision": st["revision"], "version": ver})
+
+    server = ThreadingHTTPServer(("127.0.0.1", bound_port), Handler)
+    info = {
+        "ok": True,
+        "url": url,
+        "port": bound_port,
+        "state_file": str(state_path.resolve()),
+        "comments_file": str(comments_path.resolve()),
+        "assets_dir": str(assets_dir.resolve()),
+        "trash_dir": str(trash_root.resolve()),
+        "watch_dirs": [str(p.resolve()) for p in watch_dirs],
+        "snapshot": str(output_path.resolve()) if output_path else None,
+        "files": [str(p) for p in resolved_inputs],
+        "notify_mode": notify_cfg["mode"],
+        "notify_target": notify_cfg["conversation_id"] if notify_cfg["enabled"] else "",
+        "wait_command": f'python3 "{Path(__file__).resolve()}" --wait-comment --comments-file "{comments_path.resolve()}"',
+    }
+    print(json.dumps(info, ensure_ascii=False, indent=2), flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def _detect_antigravity_notify() -> dict:
+    conv_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if not conv_id:
+        return {"enabled": False, "mode": "file", "cmd": [], "exe": "", "conversation_id": ""}
+    env_exe = os.environ.get("ANTIGRAVITY_AGENTAPI_EXE", "").strip()
+    if env_exe and Path(env_exe).is_file() and os.access(env_exe, os.X_OK):
+        # Antigravity exports the language_server binary here; it requires the `agentapi` subcommand.
+        needs_subcmd = Path(env_exe).stem.lower() == "language_server"
+        cmd = [env_exe, "agentapi"] if needs_subcmd else [env_exe]
+        return {"enabled": True, "mode": "agentapi", "cmd": cmd, "exe": env_exe, "conversation_id": conv_id}
+    candidates = [
+        shutil.which("agentapi") or "",
+        str(Path.home() / ".gemini" / "antigravity" / "bin" / "agentapi"),
+    ]
+    exe = next((p for p in candidates if p and Path(p).is_file() and os.access(p, os.X_OK)), "")
+    if not exe:
+        return {"enabled": False, "mode": "file", "cmd": [], "exe": "", "conversation_id": conv_id}
+    return {"enabled": True, "mode": "agentapi", "cmd": [exe], "exe": exe, "conversation_id": conv_id}
+
+
+def _format_comment_header(item: dict) -> str:
+    if item.get("mode") == "branch":
+        scope = "整篇重设计" if item.get("branchScope") == "full" else "保留其余局部衍生"
+        return f"衍生 {item.get('branchCount', 3)} 版 · {scope}"
+    return "原地改"
+
+
+def _format_comment_block(item: dict, comments_path: Path, state_path: Path, idx: int | None = None) -> list[str]:
+    header = _format_comment_header(item)
+    label = item.get("variantLabel") or Path(item.get("sourceFile") or "").name or "画布"
+    prefix = f"--- 批注 #{idx}（{header}） ---" if idx is not None else f"[wxsvg-canvas] 新批注到达（{header}）"
+    resolve_cmd = (
+        f'python3 "{Path(__file__).resolve()}" --resolve "{item["id"]}" '
+        f'--comments-file "{comments_path.resolve()}" --state-file "{state_path.resolve()}" --reply "..."'
+    )
+    lines = [
+        prefix,
+        f"ID: {item['id']}",
+        f"方案: {label}",
+        f"文件: {item.get('sourceFile', '')}",
+        f"位置: {item.get('targetSummary', '')} (x={item.get('xPct', 0)}%, y={item.get('yPct', 0)}%)",
+    ]
+    if item.get("region"):
+        r = item["region"]
+        lines.append(f"框选: x={r['xPct']}%, y={r['yPct']}%, w={r['wPct']}%, h={r['hPct']}%")
+    lines += [
+        f"内容: {item.get('text', '')}",
+        f"处理完请执行: {resolve_cmd}",
+    ]
+    return lines
+
+
+def _push_comments_batch_via_agentapi(cfg: dict, items: list[dict], comments_path: Path, state_path: Path) -> dict:
+    if not items:
+        return {"mode": "agentapi", "ok": False, "error": "empty batch"}
+    if len(items) == 1:
+        item = items[0]
+        header = _format_comment_header(item)
+        label = item.get("variantLabel") or Path(item.get("sourceFile") or "").name or "画布"
+        title = f"画布批注：{header} ({label})"
+        body = "\n".join(_format_comment_block(item, comments_path, state_path))
+    else:
+        title = f"画布批量批注：共 {len(items)} 条"
+        lines = [f"[wxsvg-canvas] 批量批注到达（共 {len(items)} 条，请逐条处理并各自 resolve）", ""]
+        for i, it in enumerate(items, 1):
+            lines.extend(_format_comment_block(it, comments_path, state_path, idx=i))
+            lines.append("")
+        body = "\n".join(lines).rstrip()
+    try:
+        cmd = list(cfg.get("cmd") or [cfg["exe"]])
+        proc = subprocess.run(
+            [*cmd, "send-message", f"--title={title}", cfg["conversation_id"], body],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode == 0:
+            return {"mode": "agentapi", "ok": True, "count": len(items)}
+        err = (proc.stderr or proc.stdout or "").strip().splitlines()
+        return {"mode": "agentapi", "ok": False, "error": err[0] if err else f"exit {proc.returncode}"}
+    except subprocess.TimeoutExpired:
+        return {"mode": "agentapi", "ok": False, "error": "timeout"}
+    except OSError as exc:
+        return {"mode": "agentapi", "ok": False, "error": str(exc)}
+
+
+def _push_comment_via_agentapi(cfg: dict, item: dict, comments_path: Path, state_path: Path) -> dict:
+    return _push_comments_batch_via_agentapi(cfg, [item], comments_path, state_path)
+
+
+def wait_for_comment(comments_path: Path, new_only: bool, timeout: float) -> int:
+    seen_ids: set[str] = set()
+    if new_only:
+        for c in _load_comments(comments_path):
+            if c.get("id") and c.get("delivery") != "draft":
+                seen_ids.add(str(c["id"]))
+    start = time.monotonic()
+    while True:
+        comments = _load_comments(comments_path)
+        pending = [
+            c
+            for c in comments
+            if c.get("status", "pending") == "pending"
+            and c.get("delivery") != "draft"
+            and str(c.get("id") or "") not in seen_ids
+        ]
+        if pending:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "event": "comment_received",
+                        "comments_file": str(comments_path.resolve()),
+                        "pending_count": len(pending),
+                        "pending": pending,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                flush=True,
+            )
+            return 0
+        if timeout > 0 and (time.monotonic() - start) >= timeout:
+            print(json.dumps({"ok": False, "event": "timeout"}, ensure_ascii=False), flush=True)
+            return 124
+        time.sleep(0.4)
+
+
+def resolve_comment(comments_path: Path, cid: str, reply: str, state_path: Path | None = None) -> int:
+    comments = _load_comments(comments_path)
+    target = next((c for c in comments if str(c.get("id")) == cid), None)
+    if not target:
+        print(json.dumps({"ok": False, "error": f"comment not found: {cid}"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    target["status"] = "resolved"
+    if reply:
+        target["reply"] = reply
+    target["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    _save_comments(comments_path, comments)
+    if state_path is not None and state_path.is_file():
+        st = _load_state(state_path, comments_path)
+        st["comments"] = comments
+        st["revision"] = int(st.get("revision") or 0) + 1
+        _save_state(state_path, st, comments_path)
+    print(json.dumps({"ok": True, "resolved": target}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def read_feedback_file(feedback_path: Path) -> int:
+    if not feedback_path.is_file():
+        print(json.dumps({"ok": False, "error": f"file not found: {feedback_path}"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    raw = feedback_path.read_text(encoding="utf-8")
+    if feedback_path.suffix.lower() == ".json":
+        data = json.loads(raw)
+        if isinstance(data, list):
+            payload = {"schema": 1, "comments": data, "meta": {}, "revision": 0}
+        else:
+            payload = data
+    else:
+        m = FEEDBACK_BLOCK_RE.search(raw)
+        if not m:
+            print(
+                json.dumps({"ok": False, "error": "no embedded wxsvg-feedback-data block found"}, ensure_ascii=False),
+                file=sys.stderr,
+            )
+            return 2
+        payload = json.loads(m.group(1))
+    comments = payload.get("comments") if isinstance(payload.get("comments"), list) else []
+    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    decisions = {"adopt": [], "keep": [], "reject": []}
+    lineage = []
+    for key, entry in meta.items():
+        if not isinstance(entry, dict):
+            continue
+        dec = entry.get("decision")
+        if dec in decisions:
+            decisions[dec].append(key)
+        if entry.get("parent"):
+            lineage.append({"child": key, "parent": entry["parent"]})
+    pending = [c for c in comments if c.get("status", "pending") != "resolved"]
+    out = {
+        "ok": True,
+        "source": str(feedback_path.resolve()),
+        "title": payload.get("title", ""),
+        "exportedAt": payload.get("exportedAt", ""),
+        "revision": int(payload.get("revision") or 0),
+        "summary": {
+            "total_comments": len(comments),
+            "pending_comments": len(pending),
+            "adopted": len(decisions["adopt"]),
+            "kept": len(decisions["keep"]),
+            "rejected": len(decisions["reject"]),
+            "lineage_edges": len(lineage),
+        },
+        "decisions": decisions,
+        "lineage": lineage,
+        "pending": pending,
+        "comments": comments,
+        "meta": meta,
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Build a multi-mode WeChat live workbench HTML (375/393/677px, Dark Mode, SMIL scrubber, whitelist lamp, rich-text copy)."
+        description="Build or serve a zero-dependency WeChat SVG/HTML free-canvas workbench."
     )
-    ap.add_argument("input_files", nargs="+", help="One or more WeChat HTML/SVG snippet files")
-    ap.add_argument("-o", "--output", required=True, help="Output workbench HTML path")
+    ap.add_argument("input_files", nargs="*", help="One or more WeChat HTML/SVG snippet files or directories")
+    ap.add_argument("-o", "--output", help="Output standalone HTML path (optional when using --serve)")
     ap.add_argument("--title", default="公众号交互排版预览", help="Preview article title")
     ap.add_argument("--labels", default="", help="Comma-separated labels for variants")
     ap.add_argument("--full-article", action="store_true", help="Hide placeholder prose for full-article previews")
     ap.add_argument("--duration", type=float, default=None, help="Override SMIL timeline scrubber max seconds")
+    ap.add_argument("--watch-dir", action="append", default=[], help="Directory to recursively watch for new HTML/SVG variants")
+    ap.add_argument("--serve", action="store_true", help="Run local live-reload server with Enter-to-wake comments")
+    ap.add_argument("--port", type=int, default=4318, help="Preferred localhost port for --serve (default 4318)")
+    ap.add_argument("--open", dest="open_browser", action="store_true", help="Open browser automatically with --serve")
+    ap.add_argument("--comments-file", default="", help="Legacy JSON path for persisted comments")
+    ap.add_argument("--state-file", default="", help="Unified state JSON path (default <out_dir>/.wxsvg_state.json)")
+    ap.add_argument("--wait-comment", action="store_true", help="Block until a pending comment appears, print JSON, exit 0")
+    ap.add_argument("--new-only", action="store_true", help="With --wait-comment, ignore already-existing pending comments")
+    ap.add_argument("--timeout", type=float, default=0, help="Timeout seconds for --wait-comment (0 = wait forever)")
+    ap.add_argument("--resolve", default="", help="Mark a comment ID as resolved")
+    ap.add_argument("--reply", default="", help="Optional reply text used with --resolve")
+    ap.add_argument("--read-feedback", default="", help="Extract embedded decisions, lineage, and comments from a returned HTML copy or state JSON")
     args = ap.parse_args()
 
-    paths: list[Path] = []
+    if args.read_feedback:
+        return read_feedback_file(Path(args.read_feedback))
+
+    if args.wait_comment:
+        cpath = Path(args.comments_file) if args.comments_file else Path(DEFAULT_COMMENTS_NAME)
+        return wait_for_comment(cpath, new_only=args.new_only, timeout=args.timeout)
+
+    if args.resolve:
+        cpath = Path(args.comments_file) if args.comments_file else Path(DEFAULT_COMMENTS_NAME)
+        spath = Path(args.state_file) if args.state_file else (cpath.parent / DEFAULT_STATE_NAME)
+        return resolve_comment(cpath, args.resolve, args.reply, state_path=spath)
+
+    raw_paths: list[Path] = []
     for raw_p in args.input_files:
         p = Path(raw_p)
-        if not p.is_file():
-            print(f"Error: file not found: {p}", file=sys.stderr)
+        if not p.exists():
+            print(f"Error: path not found: {p}", file=sys.stderr)
             return 2
-        paths.append(p)
+        raw_paths.append(p)
+
+    watch_dirs: list[Path] = []
+    for raw_d in args.watch_dir:
+        d = Path(raw_d)
+        if not d.is_dir():
+            print(f"Error: watch directory not found: {d}", file=sys.stderr)
+            return 2
+        watch_dirs.append(d)
+
+    if not raw_paths and not watch_dirs:
+        ap.error("input_files or --watch-dir required unless using --wait-comment, --resolve, or --read-feedback")
+
+    out_path = Path(args.output) if args.output else None
+    excluded = {out_path.resolve()} if out_path is not None else set()
+    discovered_files, groups_map = _discover_inputs(raw_paths, watch_dirs=watch_dirs, exclude_paths=excluded)
+    if not discovered_files and not args.serve:
+        print("Error: no .html/.htm/.svg files found in inputs", file=sys.stderr)
+        return 2
 
     label_list = [s.strip() for s in args.labels.split(",")] if args.labels else None
+    if out_path:
+        base_dir = out_path.parent
+    elif watch_dirs:
+        base_dir = watch_dirs[0]
+    elif raw_paths:
+        base_dir = raw_paths[0] if raw_paths[0].is_dir() else raw_paths[0].parent
+    else:
+        base_dir = Path(".")
+    comments_path = Path(args.comments_file) if args.comments_file else (base_dir / DEFAULT_COMMENTS_NAME)
+    state_path = Path(args.state_file) if args.state_file else (base_dir / DEFAULT_STATE_NAME)
+    assets_dir = base_dir / DEFAULT_ASSETS_DIR
+    trash_dir = base_dir / DEFAULT_TRASH_DIR
+
+    if args.serve:
+        return serve_canvas(
+            raw_paths,
+            out_path,
+            title=args.title,
+            labels=label_list,
+            full_article=args.full_article,
+            duration=args.duration,
+            comments_path=comments_path,
+            state_path=state_path,
+            assets_dir=assets_dir,
+            watch_dirs=watch_dirs,
+            port=args.port,
+            open_browser=args.open_browser,
+            trash_dir=trash_dir,
+        )
+
+    if not out_path:
+        ap.error("-o/--output is required when not using --serve")
+
+    init_state = _load_state(state_path, comments_path)
     res = build_preview(
-        paths,
-        Path(args.output),
+        discovered_files,
+        out_path,
         title=args.title,
         labels=label_list,
         full_article=args.full_article,
         duration=args.duration,
+        groups=groups_map,
+        initial_state=init_state,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0

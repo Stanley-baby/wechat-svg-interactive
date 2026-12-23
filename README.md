@@ -1,53 +1,59 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive: zero-cost WeChat Official Account SVG/HTML interactive module and timeline zine skill with iSVG reference alignment and 375px mobile preview">
+  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive v0.4.0: zero-cost WeChat Official Account SVG/HTML interactive workbench with iSVG reference alignment, whitelist validation, infinite live canvas, patch branching, and draft pin batching">
 </p>
 
 <p align="center">
-  <code>v0.2.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Sanitizer Safe</code>
+  <code>v0.4.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Safe</code> · <code>Python Stdlib Only</code>
 </p>
 
-面向 **微信公众号推文** 的零成本 SVG / HTML 交互排版 Agent Skill。先用高定品牌案例（iSVG 灵感库）与你对齐视觉与交互预期，再产出 **100% 符合微信白名单** 的互动模块与多屏长卷，附带本地合规体检与 `375px` 手机预览页（支持深色模式与一键复制富文本）。
+面向 **微信公众号推文** 的零成本 SVG / HTML 交互排版 Agent Skill。先用高定品牌案例（iSVG 灵感库）对齐视觉与交互预期，产出 **100% 符合微信白名单** 的互动模块与多屏长卷，再通过内置 **无限自由画布工作台** 完成 `375px` 预览、双击改字换图、局部 Patch 分支合并、草稿批量批注与一键 AI 唤醒。
 
 ---
 
-## 为什么做它
-
-- **零付费编辑器成本**：用纯原生 SMIL、无 `id` 嵌套冒泡与 HTML/CSS 零高度滚动容器，覆盖日常 90% 的商业编辑器高频交互，无需购买付费排版会员。
-- **不硬性限制模块数量**：不套死“每篇只加 1～2 个”模板，而是根据你的文章结构、阅读节奏与图片素材，动态判断**加在哪、加几个、为什么加**。
-- **写代码前先对齐标杆案例**：内置 27+ 已核验链接的 iSVG 高定品牌案例（喜茶、Apple、LV、Chanel、Tiffany、NIKE、华为等）；底库不够贴合时，先询问是否实时扩搜，再动手写代码。
-- **发稿前机器先拦一遍雷**：自动拦截会被微信草稿箱静默删掉或拒收的标签与属性（`id`、`<style>`、`<clipPath>`、`<mask>`、`fill-opacity` 动画、`<mpvoice>` 等），减少真机返工。
-
----
-
-## 四步闭环工作流
+## v0.4.0 自由画布工作台
 
 <p align="center">
-  <img src="./assets/readme/workflow.svg" width="100%" alt="Four-stage closed-loop workflow: diagnose and align with iSVG cases, compile whitelist-safe recipes or timeline.json, validate against WeChat sanitizer rules, and export 375px mobile preview">
+  <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.4.0 architecture: patch card branching with SHA conflict check and .bak splicing on the left, draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right, and core canvas controls along the bottom">
 </p>
 
-1. **诊断 + iSVG 参考对齐**：读取文章或产品资料，输出「位置 · 模块 · iSVG 真实参考 · 借鉴点 · 0 成本还原度」对齐表；若内置底库不够贴合，会明确提示并询问是否前往 `isvg.com` 实时扩搜。
-2. **白名单配方与时间轴编译**：常规局部模块直接套用白名单配方；多屏自动播放长卷使用 `timeline.json` 写秒数时码，由脚本编译出精确的归一化 `keyTimes`。
-3. **微信合规体检**：运行 `validate_wechat_svg.py` 逐标签检查，直到 `0 errors` 才放行，并对非微信图床链接（需上传换 `mmbiz.qpic.cn`）给出明确提醒。
-4. **375px 手机预览与粘稿**：生成独立 `preview.html`，支持重播动画、切换微信深色模式，点击「复制为富文本」即可直接 `Cmd+V` 粘贴到公众号后台草稿箱。
+- **无限画布 + 零刷新热协作**：支持平移/缩放（缩放期间自动暂停 SMIL 与毛玻璃防止闪烁）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`375 / 393 / 677px` 宽度切换、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
+- **局部 Patch 分支与安全合并**：对单个 `<svg>`/`<section>` 衍生对比时，只生成轻量的 `<!-- wxsvg-patch -->` 片段卡片（附虚线血缘连线）；点击「套用到原稿」可零写盘临时预览整体配色，点击「采纳并合并」自动校验 `targetSha`、备份 `.bak`、字节级替换并归档同组废案至 `.wxsvg_trash/`（支持恢复与彻底清理）。
+- **草稿批量批注 + 双通道 AI 唤醒**：钉批注默认暂存为 **`待发`（琥珀色图钉）**，可攒齐多条后点抽屉 **`发给 AI (N)`** 打包成一条唤醒消息，也支持勾选 `立即发给 AI` 直推；发送期间按钮锁定为 `发送中…` 防止重复推送。
+  - **Antigravity 环境**：自动探测 `ANTIGRAVITY_CONVERSATION_ID` 与 `agentapi`（兼容 `language_server agentapi` 子命令），零轮询直推当前会话。
+  - **Codex / Claude Code / 其他 Agent**：自动回退 `file` 模式，使用 `--wait-comment`（忽略未发草稿）、`--read-feedback` 与 `--resolve` 完整闭环。
 
 ---
 
-## 零成本交互能力 & iSVG 高定参考
+## 五步闭环工作流
 
 <p align="center">
-  <img src="./assets/readme/recipes.svg" width="100%" alt="Six zero-cost WeChat interaction families: click-expand bubbling, exploded callout, horizontal swipe gallery, zero-height dual-layer parallax, seamless SVG marquee, and timeline-compiled zine">
+  <img src="./assets/readme/workflow.svg" width="100%" alt="Five-stage closed-loop pipeline: diagnose and align with iSVG cases, compile whitelist-safe recipes or timeline.json, validate against WeChat sanitizer rules, edit on the free live canvas, and push batched comments or merge patch branches">
 </p>
 
-| 交互家族 | iSVG 真实高定参考 | 零成本实现方式 | 适用场景 |
+1. **诊断 + iSVG 参考对齐**：动态判断**加在哪、加几个、为什么加**，不硬性限制模块数量；先输出「位置 · 模块 · 真实参考 · 借鉴点 · 零成本还原度」对齐表。内置底库不够贴合时，会明确询问是否前往 `isvg.com` 实时扩搜。
+2. **白名单配方与时间轴编译**：常规局部模块直接复用无 `id` 嵌套冒泡与 CSS 零高度滚动容器；多屏自动播放长卷用 `timeline.json` 写秒数时码，编译出精确归一化 `keyTimes`。
+3. **微信合规体检**：运行 `validate_wechat_svg.py` 逐标签拦截禁用语法（`id`、`<style>`、`<clipPath>`、`<mask>`、`<filter>`、`fill-opacity` 动画、`<mpvoice>` 等），直到 `0 errors` 才放行。
+4. **自由画布改稿与合规预览**：离线模式生成单文件 HTML，双击即用；加 `--serve --open` 开启本地热重载工作台，支持双击改字、拖图预览、顶层 `<section>` 排序与干净富文本复制。
+5. **批量批注与 Patch 合并**：攒好批注一次发给 AI，对局部改动直接用 Patch 卡片对比并字节级合并，终稿一键复制粘贴到公众号草稿箱。
+
+---
+
+## 六大零成本交互配方
+
+<p align="center">
+  <img src="./assets/readme/recipes.svg" width="100%" alt="Six zero-cost WeChat interaction families: nested bubbling click-expand, pathLength exploded callout, horizontal swipe gallery, zero-height dual-layer parallax, seamless SVG marquee, and timeline-compiled zine">
+</p>
+
+| 交互家族 | iSVG 高定品牌参考 | 零成本实现方式 | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| **点击展开 / 冒泡** | HEYTEA 喜茶 · GQStudio · 华为终端 | 无 `id` 多层 `<g>` 嵌套冒泡 + 深层透明热区 | 封面轻展开、折叠参数表、分层揭晓文案 |
-| **产品拆解 / 生长连线** | JZCreative《时间的结构》· NIKE · Another Man | `pathLength="100"` 配合 `stroke-dashoffset` + 错峰弹出 | 硬件/包袋/服饰结构标注、卖点指认 |
-| **跟手横滑画廊** | 路易威登 LV · 杰克丹尼威士忌 | `overflow-x: auto` + 弹性多图卡片（`N × 86%` 露边引导） | 多配色对比、多角度实拍、Before/After |
-| **零高度双层视差** | Apple · Tiffany 蒂芙尼 · LVMH · 奥迪 | `height: 0; overflow: visible` 静态底图 + 前景横滑 | 品牌宣言、人物专访、Lookbook 沉浸景深 |
-| **一条线与跑马灯** | 香奈儿 Chanel《一根线的旅程》· HEYTEA 喜茶 | SVG `animateTransform` 双份无缝平移 / `draw` 路径 | 品牌金句歌词流、Logo 墙、极简线条叙事 |
-| **独立短循环 / 长卷** | 星巴克中国 · 霸王茶姬 CHAGEE · 赛博禅心 | `timeline.json` 编译长卷 / 文中局部 **4～7s** 独立短循环 | 新品发布会大片、长文穿插动态小图示 |
+| **点击展开 / 冒泡** | HEYTEA 喜茶 · GQStudio · 华为终端 | 无 `id` 多层 `<g>` 嵌套冒泡 + 深层透明热区 | 封面轻展开、折叠参数表、分层揭晓 |
+| **产品拆解 / 生长连线** | JZCreative《时间的结构》· NIKE · Another Man | `pathLength="100"` 配合 `stroke-dashoffset` | 硬件/包袋/服饰结构标注、卖点指认 |
+| **跟手横滑画廊** | 路易威登 LV · 杰克丹尼威士忌 | `overflow-x: auto` + 弹性多图卡片露边引导 | 多配色对比、多角度实拍、Before/After |
+| **零高度双层视差** | Apple · Tiffany 蒂芙尼 · LVMH · 奥迪 | `height: 0; overflow: visible` 底图静止 + 前景横滑 | 品牌宣言、人物专访、Lookbook 景深 |
+| **一条线与跑马灯** | 香奈儿 Chanel《一根线的旅程》· HEYTEA 喜茶 | SVG `animateTransform` 双份无缝平移 | 品牌金句流、Logo 墙、极简线条叙事 |
+| **独立短循环 / 长卷** | 星巴克中国 · 霸王茶姬 CHAGEE · 赛博禅心 | `timeline.json` 编译长卷 / 局部 **4–7s** 短循环 | 新品发布会大片、长文动态小图示 |
 
-> 完整案例链接与还原度评估表见 [`references/isvg-case-index.md`](references/isvg-case-index.md)。
+> 完整案例链接与零成本还原度评估见 [`references/isvg-case-index.md`](references/isvg-case-index.md)。
 
 ---
 
@@ -66,20 +72,20 @@ git clone https://github.com/Stanley-baby/wechat-svg-interactive.git ~/.gemini/c
 ### 2. 对话触发示例
 
 ```text
-# 场景 A：给整篇文章做诊断 + iSVG 参考对齐（推荐）
+# 场景 A：整篇诊断 + iSVG 参考对齐（推荐）
 帮我看看这篇公众号产品稿，哪里适合加 SVG 互动动画、加几个、为什么，先找几个高端品牌 iSVG 案例跟我对齐再写代码。
 
-# 场景 B：跳过参考对齐，直接做一个具体模块
-直接用无 ID 冒泡和 pathLength 连线，给我的公众号推文做一个「点击产品图展开内部细节」的 SVG 模块，并出 375px 预览。
+# 场景 B：直做单模块 + 拉起自由画布协作
+直接用无 ID 冒泡和 pathLength 连线做一个「点击产品图展开内部细节」的 SVG 模块，过完微信白名单体检后用 --serve 拉起自由画布。
 
 # 场景 C：制作多屏自动播放 SVG 长卷
-帮我按这份分镜写一个 6 屏自动播放的微信公众号 SVG 长卷（timeline.json + skeleton.svg），编译后过一遍微信白名单体检。
+帮我按这份分镜写一个 6 屏自动播放的公众号 SVG 长卷（timeline.json + skeleton.svg），编译并校验到 0 errors。
 ```
 
 ### 3. 随附 CLI 脚本（纯 Python 标准库，零外部依赖）
 
 ```bash
-# 1) 检索 iSVG 高定案例（加 --live 可实时抓取 isvg.com 最新列表）
+# 1) 检索 iSVG 高定案例（加 --live 可实时扩搜 isvg.com）
 python3 scripts/search_isvg.py -q "喜茶 滚动"
 python3 scripts/search_isvg.py -c explode --live --pages 3 -n 5
 
@@ -89,8 +95,16 @@ python3 scripts/timeline_compile.py timeline.json skeleton.svg -o compiled.svg
 # 3) 微信白名单与体积合规体检（必须 0 errors）
 python3 scripts/validate_wechat_svg.py compiled.svg
 
-# 4) 生成 375px 手机预览页（含深色模式切换 & 一键复制富文本）
-python3 scripts/build_preview.py compiled.svg -o preview.html --title "预览标题"
+# 4) 生成离线单文件自由画布
+python3 scripts/build_preview.py variant-a.html variant-b.html -o canvas.html --title "预览标题"
+
+# 5) 开启本地热重载协作工作台（支持 --watch-dir 自动发现新稿 / Patch）
+python3 scripts/build_preview.py variant-a.html variant-b.html \
+  -o canvas.html --labels "方案A,方案B" --serve --port 4318 --open
+
+# 6) 非 Antigravity Agent 回退通道：等待批注与回执
+python3 scripts/build_preview.py --wait-comment --comments-file .wxsvg_comments.json
+python3 scripts/build_preview.py --resolve <comment_id> --reply "已修改并通过校验" --comments-file .wxsvg_comments.json
 ```
 
 ---
@@ -100,24 +114,29 @@ python3 scripts/build_preview.py compiled.svg -o preview.html --title "预览标
 ```text
 wechat-svg-interactive/
 ├── SKILL.md                        # Skill 路由入口与核心执行协议
-├── manifest.json                   # 生命周期与平台适配声明
-├── assets/readme/                  # README 纯矢量视觉资产
+├── manifest.json                   # 元数据与平台适配声明 (v0.4.0)
+├── assets/readme/                  # Soft-Tech 纯矢量 README 视觉系统
+│   ├── hero.svg                    # 主视觉 + 画布/Patch/批注微缩实景
+│   ├── canvas.svg                  # 自由画布 Patch 合并与双通道唤醒架构
+│   ├── workflow.svg                # 五步闭环工作流
+│   └── recipes.svg                 # 六大零成本交互配方
 ├── references/
 │   ├── wechat-whitelist.md         # 微信正文放行 / 拦截清单与数值红线
 │   ├── interaction-recipes.md      # 冒泡、pathLength、横滑、视差、跑马灯配方
 │   ├── timeline-dsl.md             # timeline.json 时码 DSL 规范
-│   └── isvg-case-index.md          # 27+ 已核验高端品牌 iSVG 案例索引
+│   ├── isvg-case-index.md          # 27+ 已核验高端品牌 iSVG 案例索引
+│   └── live-canvas.md              # 自由画布、Patch 合并与批注唤醒协议
 ├── scripts/
 │   ├── search_isvg.py              # 本地索引 + isvg.com 实时检索工具
 │   ├── timeline_compile.py         # 时码 → SMIL keyTimes 编译器
 │   ├── validate_wechat_svg.py      # 微信白名单 / 禁区 / 体积校验器
-│   └── build_preview.py            # 375px 预览与富文本复制页生成器
+│   └── build_preview.py            # 离线画布 + 本地热协作服务器
 └── evals/                          # 中英文触发路由评测集
 ```
 
 **边界与发布前提醒**：
 - **不处理**：从零代写整篇推文、无互动纯静态 Markdown 排版、JS/Canvas 小程序游戏、付费编辑器专有加密格式。
-- **发布前必测**：非微信图床的图片需先上传公众号素材库并替换为 `mmbiz.qpic.cn` 链接；由于桌面端微信对部分 SMIL 点击支持不完整，粘贴到草稿箱后务必发至 **iOS 与 Android 真机微信** 实测，并顺手核对一次深色模式对比度。
+- **发布前必测**：本地拖入预览的 `data:` 图片与外链图需先上传公众号素材库并替换为 `mmbiz.qpic.cn` 链接；桌面端微信对部分 SMIL 点击支持不完整，粘贴到草稿箱后务必发至 **iOS 与 Android 真机微信** 实测，并复核深色模式对比度。
 
 ---
 

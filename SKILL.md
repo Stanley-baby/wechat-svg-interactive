@@ -18,7 +18,7 @@ Zero-cost, WeChat-whitelist-safe interactive module and zine builder with iSVG r
 2. **Recipes**: read [Interaction Recipes](references/interaction-recipes.md) for `<g>` bubbling + `pointer-events="all"` hotspot, `pathLength="100"` draw, `overflow-x: auto` swipe gallery, `height: 0` parallax, and marquee. Mid/bottom auto-motion uses **4–7s loops** or click triggers.
 3. **Timeline zines**: read [Timeline DSL](references/timeline-dsl.md); compile via `python3 scripts/timeline_compile.py <timeline.json> <skeleton.svg> -o <out.svg>`.
 4. **Validate**: run `python3 scripts/validate_wechat_svg.py <file>` until `0 errors`.
-5. **Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, rich-text copy; publish into `open-artifact` `page` when available).
+5. **Live Canvas**: follow [Live Canvas](references/live-canvas.md); run `python3 scripts/build_preview.py <files...> -o <out.html>` for a standalone infinite canvas (pan/zoom, artboard drag, inline text edit, local image drop preview, top-level `<section>` reorder, coordinate pin comments, `375/393/677px`, Dark Mode, SMIL scrub, whitelist lamp, rich-text copy), or add `--serve --open` for live hot reload. Comments default to draft batching (`待发` + `发给 AI (N)`) with an optional `立即发给 AI` toggle; in Antigravity, `agentapi` pushes directly to the current session (no `--wait-comment` needed), while other agents fall back to `--wait-comment` / `--read-feedback` / `--resolve`.
 
 ## Output Contract & Boundaries
 

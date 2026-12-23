@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="392" viewBox="0 0 1200 392" role="img" aria-labelledby="cv-title cv-desc">
+  <title id="cv-title">Live Canvas Free Workbench Architecture</title>
+  <desc id="cv-desc">Diagram of the v0.4.0 free canvas workbench showing patch card branching and safe SHA merge on the left, draft-and-batch pin comments with dual AI wakeup transport on the right, and core editing controls along the bottom.</desc>
+
+  <defs>
+    <pattern id="cv-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.05" fill="#2A3548" opacity="0.52"/>
+    </pattern>
+    <radialGradient id="cv-glow" cx="0.28" cy="0.45" r="0.52">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cv-glow-r" cx="0.80" cy="0.45" r="0.48">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="392" rx="24" fill="#090C12"/>
+  <rect x="0" y="0" width="1200" height="392" rx="24" fill="url(#cv-dots)"/>
+  <rect x="0" y="0" width="1200" height="392" rx="24" fill="url(#cv-glow)"/>
+  <rect x="0" y="0" width="1200" height="392" rx="24" fill="url(#cv-glow-r)"/>
+  <rect x="1" y="1" width="1198" height="390" rx="23" fill="none" stroke="#1E2738" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <circle cx="56" cy="46" r="5.5" fill="#818CF8"/>
+  <text x="72" y="53" font-size="22" font-weight="700" fill="#F1F5F9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC',sans-serif">自由画布工作台 · 局部 Patch 合并与批注直推桥</text>
+  <text x="1148" y="52" text-anchor="end" font-size="16" font-weight="600" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">LIVE CANVAS v0.4</text>
+
+  <!-- Left Panel: Patch Branching & Safe Merge -->
+  <g transform="translate(48 80)">
+    <rect x="0" y="0" width="540" height="224" rx="18" fill="#0D121D" stroke="#223047" stroke-width="1.4"/>
+    <text x="24" y="34" font-size="18" font-weight="700" fill="#C7D2FE" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">局部模块分支 · 冲突校验合并</text>
+    <text x="516" y="33" text-anchor="end" font-size="14" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">POST /api/merge-patch</text>
+
+    <!-- Parent Artboard -->
+    <rect x="24" y="56" width="170" height="142" rx="12" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+    <text x="38" y="80" font-size="14" font-weight="700" fill="#E2E8F0" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">parent.html</text>
+    <rect x="38" y="94" width="142" height="24" rx="6" fill="#1B2538"/>
+    <rect x="38" y="126" width="142" height="32" rx="6" fill="#1C2142" stroke="#818CF8" stroke-width="1.3" stroke-dasharray="4 3"/>
+    <text x="109" y="147" text-anchor="middle" font-size="13" font-weight="600" fill="#C7D2FE" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">目标模块 span</text>
+    <rect x="38" y="166" width="142" height="20" rx="6" fill="#1B2538"/>
+
+    <!-- Dashed Edge -->
+    <path d="M 194 142 L 246 112" fill="none" stroke="#818CF8" stroke-width="2" stroke-dasharray="5 4"/>
+    <path d="M 194 142 L 246 168" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="4 4"/>
+
+    <!-- Active Patch Card -->
+    <rect x="246" y="64" width="148" height="72" rx="12" fill="#151930" stroke="#818CF8" stroke-width="1.4"/>
+    <text x="260" y="89" font-size="15" font-weight="700" fill="#F1F5F9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">Patch A · 选中</text>
+    <text x="260" y="112" font-size="13" fill="#94A3B8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">套用到原稿预览</text>
+    <text x="260" y="128" font-size="12" fill="#6EE7B7" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">targetSha check</text>
+
+    <!-- Sibling Patch -> Trash -->
+    <rect x="246" y="148" width="148" height="48" rx="10" fill="#111622" stroke="#334155" stroke-width="1"/>
+    <text x="260" y="177" font-size="14" fill="#64748B" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">Patch B · 自动归档</text>
+
+    <!-- Output Badges -->
+    <path d="M 394 100 L 420 100" stroke="#34D399" stroke-width="2"/>
+    <path d="M 415 95 L 421 100 L 415 105" fill="none" stroke="#34D399" stroke-width="2" stroke-linecap="round"/>
+    <rect x="424" y="66" width="92" height="68" rx="10" fill="#0C2019" stroke="#34D399" stroke-width="1.2"/>
+    <text x="470" y="95" text-anchor="middle" font-size="14" font-weight="700" fill="#6EE7B7" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">.bak</text>
+    <text x="470" y="118" text-anchor="middle" font-size="13" fill="#A7F3D0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">字节级拼接</text>
+
+    <path d="M 394 172 L 420 172" stroke="#64748B" stroke-width="1.5"/>
+    <rect x="424" y="148" width="92" height="48" rx="10" fill="#131926" stroke="#334155" stroke-width="1"/>
+    <text x="470" y="177" text-anchor="middle" font-size="13" fill="#94A3B8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">回收站</text>
+  </g>
+
+  <!-- Right Panel: Draft Batching & Dual Wake Transport -->
+  <g transform="translate(612 80)">
+    <rect x="0" y="0" width="540" height="224" rx="18" fill="#0D121D" stroke="#223047" stroke-width="1.4"/>
+    <text x="24" y="34" font-size="18" font-weight="700" fill="#FCD34D" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">草稿批量批注 · 双通道 AI 唤醒</text>
+    <text x="516" y="33" text-anchor="end" font-size="14" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">POST /api/comments/send</text>
+
+    <!-- Draft Pins Stack -->
+    <g transform="translate(24 58)">
+      <rect x="0" y="0" width="154" height="58" rx="10" fill="#231A0A" stroke="#F59E0B" stroke-width="1.2" stroke-opacity="0.72"/>
+      <circle cx="24" cy="29" r="12" fill="#F59E0B"/>
+      <text x="24" y="34" text-anchor="middle" font-size="14" font-weight="800" fill="#090C12" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">1</text>
+      <text x="46" y="26" font-size="14" font-weight="700" fill="#FDE68A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">待发草稿</text>
+      <text x="46" y="45" font-size="12" fill="#94A3B8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">框选 &lt;circle&gt;</text>
+
+      <rect x="0" y="72" width="154" height="58" rx="10" fill="#231A0A" stroke="#F59E0B" stroke-width="1.2" stroke-opacity="0.72"/>
+      <circle cx="24" cy="101" r="12" fill="#F59E0B"/>
+      <text x="24" y="106" text-anchor="middle" font-size="14" font-weight="800" fill="#090C12" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">2</text>
+      <text x="46" y="98" font-size="14" font-weight="700" fill="#FDE68A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">待发草稿</text>
+      <text x="46" y="117" font-size="12" fill="#94A3B8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">坐标精准定位</text>
+    </g>
+
+    <!-- Batch Merge Pill -->
+    <path d="M 178 87 L 204 123" stroke="#F59E0B" stroke-width="1.8"/>
+    <path d="M 178 159 L 204 123" stroke="#F59E0B" stroke-width="1.8"/>
+    <rect x="204" y="92" width="110" height="62" rx="12" fill="#1E293B" stroke="#38BDF8" stroke-width="1.3"/>
+    <text x="259" y="119" text-anchor="middle" font-size="14" font-weight="700" fill="#F1F5F9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">发给 AI (2)</text>
+    <text x="259" y="139" text-anchor="middle" font-size="12" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">互斥防连点</text>
+
+    <!-- Dual Wake Targets -->
+    <path d="M 314 112 L 342 88" stroke="#38BDF8" stroke-width="2"/>
+    <path d="M 314 134 L 342 158" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4 3"/>
+
+    <rect x="342" y="58" width="174" height="62" rx="12" fill="#0C1C2E" stroke="#38BDF8" stroke-width="1.3"/>
+    <circle cx="362" cy="80" r="4.5" fill="#38BDF8"/>
+    <text x="374" y="85" font-size="14" font-weight="700" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">agentapi</text>
+    <text x="358" y="108" font-size="13" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">Antigravity 零轮询直推</text>
+
+    <rect x="342" y="132" width="174" height="62" rx="12" fill="#121826" stroke="#334155" stroke-width="1.2"/>
+    <circle cx="362" cy="154" r="4.5" fill="#94A3B8"/>
+    <text x="374" y="159" font-size="13" font-weight="700" fill="#CBD5E1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">--wait-comment</text>
+    <text x="358" y="182" font-size="13" fill="#94A3B8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">Codex / Claude 回退</text>
+  </g>
+
+  <!-- Bottom Feature Telemetry Strip -->
+  <g transform="translate(48 322)">
+    <rect x="0" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="106" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">375 / 393 / 677px</text>
+
+    <rect x="223" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="329" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">双击改字 · 拖图预览</text>
+
+    <rect x="446" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="552" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">顶层 section 排序</text>
+
+    <rect x="669" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="775" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">SMIL 时间轴 · 深色</text>
+
+    <rect x="892" y="0" width="212" height="44" rx="10" fill="#0F1B18" stroke="#34D399" stroke-width="1" stroke-opacity="0.55"/>
+    <text x="998" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#6EE7B7" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">干净富文本一键复制</text>
+  </g>
+</svg>

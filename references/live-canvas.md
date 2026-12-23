@@ -1,52 +1,75 @@
-# Live Canvas Integration (`open-artifact` + Standalone Workbench)
+# Live Canvas Workbench (Free Canvas + Inline Edit + Wake Bridge)
 
-Use a strict **two-layer separation** so users get Artideck-style live review, side-by-side comparison, and one-click comment feedback without risking WeChat Official Account compatibility.
+Build a zero-dependency WeChat Official Account workbench (`scripts/build_preview.py`) with two modes:
 
-```text
-[ Live Canvas Shell: Open Artifact `page` or standalone HTML ]
-  ├── Multi-variant comparison (A/B/C side-by-side)
-  ├── 375px / 393px / 677px viewport switch + Dark Mode (persisted in localStorage)
-  ├── SMIL timeline scrubber (pauseAnimations / setCurrentTime)
-  ├── Live WeChat whitelist compliance lamp (0 errors green / warnings amber / errors red)
-  └── Built-in "Send to agent" comment thread (when open-artifact is available)
-          ▲
-          │ reads & validates ONLY clean WeChat payload file(s)
-          ▼
-[ Clean Core: Pure WeChat Whitelist Payload ]
-  ├── Pure text / mixed text+images / pure images / embedded SVG / timeline zine
-  ├── Always validated by `scripts/validate_wechat_svg.py` -> 0 errors
-  └── One-click "复制为公众号富文本" copies ONLY this clean payload
-```
+1. **Standalone offline HTML (default)** — double-click to open, share with anyone, no server required.
+2. **Live collaboration mode (`--serve`)** — localhost hot reload, inline edits written back with `.bak` backup, draft-and-batch pin comments (`发给 AI (N)`), direct `agentapi` wake in Antigravity, and `--wait-comment` fallback for other agents.
 
-## 1. Mode A — When `open-artifact` Is Available (Live Comment Loop)
-
-1. Write the clean WeChat payload into dedicated source file(s), e.g. `wechat-payload.html` (or `option-a.html`, `option-b.html` for multi-option comparison).
-2. Run `python3 scripts/validate_wechat_svg.py <payload>` and fix all errors first (`0 errors`).
-3. Create a `page` artifact with `comments` capability enabled:
-   `Artifact {action: "publish", type_url: "open-artifact://type/page", title: "<article title>", capabilities: {"comments": true}, open: "after_first_write"}`.
-4. Render the workbench directly into the artifact's `root/index.html`:
-   ```bash
-   python3 scripts/build_preview.py <payloads...> -o <artifact_root>/index.html \
-     --title "<article title>" [--labels "方案 A,方案 B"] [--full-article]
-   ```
-5. Share `view_url` with the user. Remind them they can switch `375px / 393px / 677px`, toggle Dark Mode, scrub the SMIL timeline, pin comments directly on the canvas, and click **"Send to agent"**.
-6. **Comment Revision Loop**:
-   - Read comments via `ArtifactComments {action: "read", url}`.
-   - Edit **only** the clean payload file(s), re-run `validate_wechat_svg.py`, and re-run `build_preview.py` overwriting `<artifact_root>/index.html` (the Open Artifact page auto-reloads while preserving the user's viewport/Dark Mode prefs in `localStorage`).
-   - Reply to each thread via `ArtifactComments {action: "reply", url, thread_id, text, resolve: true}`.
-
-## 2. Mode B — Portable Fallback (No `open-artifact` Installed)
-
-Run `build_preview.py` to generate a standalone `preview.html`:
+## 1. Standalone Free Canvas
 
 ```bash
-python3 scripts/build_preview.py option-a.html option-b.html -o preview.html \
-  --labels "方案 A · 点击展开,方案 B · 横滑画廊"
+python3 scripts/build_preview.py variant-a.html variant-b.html \
+  -o canvas.html \
+  --title "REALMISSION 琴包交互推文" \
+  --labels "黑蓝A,黑蓝B"
 ```
 
-All workbench features (`375/393/677px`, Dark Mode, timeline scrub, whitelist lamp, clean rich-text copy) work 100% offline with zero external dependencies.
+Add `--full-article` for complete articles (hides top/bottom placeholder prose).
 
-## 3. Strict Separation Rule
+Features built into the single HTML file:
+- **Infinite canvas**: drag blank space (or `Space` + drag / middle / right mouse) to pan; wheel / pinch to zoom around cursor; drag any artboard header to arrange freely; double-click header to focus; layout persists in `localStorage`.
+- **Viewports & Dark Mode**: `375 / 393 / 677px`, dark-mode contrast toggle, collapsible SMIL timeline scrubber, replay all.
+- **Inline edits (`E` / 改字换图)**:
+  - Double-click text or SVG `<text>`/`<tspan>` to edit while preserving surrounding styles and SVG attributes.
+  - Drag a local image onto `<img>` or SVG `<image>` for instant `data:` preview. A warning banner reminds you WeChat strips `data:` URLs before publishing.
+- **Top-level section reorder (`S` / 排序)**: move or drag top-level `<section>` blocks only; never splits inside `<svg>` so SMIL `begin="id.click"` chains stay intact.
+- **Coordinate pin comments (`C` / 钉批注)**: click anywhere on an artboard to pin a numbered comment (`xPct`, `yPct`, target summary). Offline mode saves to `localStorage` and exports/copies Markdown to paste back to the agent.
+- **Whitelist compliance & clean copy**: live error/warning lamp per artboard, clean `text/html` + `text/plain` rich-text copy (warns on whitelist errors or `data:` images), and clean HTML download.
 
-- **Never** copy the Open Artifact wrapper HTML or preview toolbar into WeChat MP.
-- Always copy via the card's **"复制为公众号富文本"** button (which serializes only the validated `VARIANTS[i].snippet`), or directly from the clean payload file after `validate_wechat_svg.py` reports `0 errors`.
+## 2. Live Collaboration, Draft Batching & AI Wake Bridge (`--serve`)
+
+Start the local server (stdlib `ThreadingHTTPServer`, bound to `127.0.0.1` only):
+
+```bash
+python3 scripts/build_preview.py variant-a.html variant-b.html \
+  -o canvas.html \
+  --title "REALMISSION 琴包交互推文" \
+  --labels "黑蓝A,黑蓝B" \
+  --serve --port 4318 --open
+```
+
+Comment workflow (draft by default, batch push):
+1. On the canvas, press `C`, click the spot (or drag a box), type the edit request, and press **Enter** — by default it saves as **`待发`** (amber pin) so you can collect multiple comments before waking the agent.
+2. When ready, click **`发给 AI (N)`** in the drawer header (`POST /api/comments/send`) to bundle all unsent comments into **one** wakeup message, or click **`发送`** / **`重推`** on a single card. Send buttons stay disabled with `发送中…` while the request is in flight to prevent duplicate pushes.
+3. Optional: check **`立即发给 AI`** inside the popover (saved in `localStorage`) if you want Enter to push immediately on every comment.
+
+Wake transport (check `notify_mode` in the server startup JSON):
+- **`agentapi` (Antigravity)**: auto-detected via `ANTIGRAVITY_CONVERSATION_ID` + `agentapi` (wraps `language_server agentapi` when `ANTIGRAVITY_AGENTAPI_EXE` points to `language_server`). Pushes directly into the active session — **do not** run `--wait-comment`.
+- **`file` fallback (Codex / Claude Code / other agents)**: run the printed `wait_command` in the background (`IsDaemon: false`); it ignores `draft` comments and exits `0` once comments are sent:
+  ```bash
+  python3 scripts/build_preview.py --wait-comment --comments-file <out_dir>/.wxsvg_comments.json
+  ```
+- After editing the source file and validating with `scripts/validate_wechat_svg.py`, mark each comment resolved (the canvas hot-reloads in ~1.2s):
+  ```bash
+  python3 scripts/build_preview.py --resolve <comment_id> --reply "已调整间距并重跑校验" --comments-file <out_dir>/.wxsvg_comments.json
+  ```
+- Re-arm `--wait-comment` only when using `file` fallback mode.
+
+## WeChat-Safe Guarantees
+
+- Editor chrome, pins, and drag handles live outside the clean `snippet` payload.
+- Saving edits back to disk (`POST /api/save-variant`) only permits files explicitly passed on startup, writes a `.bak` backup first, and re-runs `validate_wechat_svg.py`.
+- Dragged local images are also archived into `<out_dir>/.wxsvg_assets/` in `--serve` mode for later upload to WeChat Media Library / `mmbiz.qpic.cn`.
+
+## 3. Patch Cards (Partial Module Branch & Merge)
+
+For localized `branch` comments (`branchScope: "patch"`, the default on pin/region comments), write only the modified `<svg>`/`<section>` module with a leading header comment instead of duplicating the full article:
+
+```html
+<!-- wxsvg-patch: {"parent": "demo.html", "targetIndex": 0, "targetLabel": "Header 胶囊", "targetSha": "<12-char sha1>"} -->
+<svg viewBox="0 0 750 240" width="100%" style="display:block;overflow:hidden;">...</svg>
+```
+
+- Patch cards render compactly beside their parent (no fake article header or placeholder prose) with dashed lineage edges and disabled single-fragment copy/export buttons.
+- **套用到原稿** swaps only that module in the browser DOM temporarily (no disk write) so you can check surrounding color harmony.
+- **采纳并合并** (`POST /api/merge-patch`) checks `targetSha` for conflicts (`409 target_conflict`), backs up the parent to `.bak`, splices only the targeted span byte-for-byte (stripping the `wxsvg-patch` comment), re-validates, and moves the patch card plus sibling patches for the same module into `.wxsvg_trash/`.
