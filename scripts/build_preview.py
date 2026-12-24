@@ -71,9 +71,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   :root {
     --canvas-bg: #EDE9E1;
     --canvas-dot: rgba(20, 20, 19, 0.13);
-    --bar-bg: rgba(20, 20, 19, 0.92);
-    --bar-fg: #F5F1E8;
-    --bar-border: rgba(255, 255, 255, 0.12);
+    --bar-bg: rgba(255, 255, 255, 0.96);
+    --bar-fg: #1E1D1B;
+    --bar-muted: #5C5851;
+    --bar-border: rgba(20, 20, 19, 0.12);
+    --bar-surface: rgba(20, 20, 19, 0.055);
+    --bar-surface-hover: rgba(20, 20, 19, 0.10);
+    --bar-surface-active: rgba(20, 20, 19, 0.14);
+    --bar-stroke: rgba(20, 20, 19, 0.14);
+    --bar-shadow: 0 8px 26px rgba(0, 0, 0, 0.09);
+    --minimap-bg: rgba(255, 255, 255, 0.96);
+    --minimap-item-fill: rgba(30, 29, 27, 0.16);
+    --minimap-item-stroke: rgba(30, 29, 27, 0.24);
+    --minimap-view-stroke: #D4532A;
     --surface: #FFFFFF;
     --surface-2: #F7F4EE;
     --fg: #1E1D1B;
@@ -95,6 +105,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   body.dark {
     --canvas-bg: #111110;
     --canvas-dot: rgba(255, 255, 255, 0.09);
+    --bar-bg: rgba(24, 24, 22, 0.96);
+    --bar-fg: #F5F1E8;
+    --bar-muted: #D5CFC4;
+    --bar-border: rgba(255, 255, 255, 0.12);
+    --bar-surface: rgba(255, 255, 255, 0.08);
+    --bar-surface-hover: rgba(255, 255, 255, 0.16);
+    --bar-surface-active: rgba(255, 255, 255, 0.22);
+    --bar-stroke: rgba(255, 255, 255, 0.16);
+    --bar-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    --minimap-bg: rgba(24, 24, 22, 0.96);
+    --minimap-item-fill: rgba(245, 241, 232, 0.34);
+    --minimap-item-stroke: rgba(255, 255, 255, 0.2);
+    --minimap-view-stroke: #F08A68;
     --surface: #1C1B19;
     --surface-2: #24221F;
     --fg: #F2EEE6;
@@ -118,31 +141,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     user-select: none;
   }
 
-  /* ---------- Topbar ---------- */
+  /* ---------- Topbar (compact single row) ---------- */
   .topbar {
     position: fixed;
-    top: 12px;
+    top: 10px;
     left: 12px;
     right: 12px;
     z-index: 60;
     background: var(--bar-bg);
     color: var(--bar-fg);
     border: 1px solid var(--bar-border);
-    border-radius: 14px;
-    padding: 8px 12px;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+    border-radius: 12px;
+    padding: 5px 10px;
+    min-height: 44px;
+    box-shadow: var(--bar-shadow);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    justify-content: center;
+    gap: 6px;
   }
   .bar-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .meta {
     display: flex;
@@ -150,12 +173,115 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     gap: 8px;
     font-size: 12.5px;
     min-width: 0;
+    flex: 1 1 auto;
   }
   .meta strong {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: clamp(240px, 36vw, 560px);
+    max-width: clamp(120px, 28vw, 420px);
+  }
+  .nav-toggle-btn {
+    border: 1px solid var(--bar-stroke);
+    background: var(--bar-surface);
+    color: var(--bar-fg);
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nav-toggle-btn:hover { background: var(--bar-surface-hover); }
+  .nav-toggle-btn.active { background: var(--bar-surface-active); border-color: var(--bar-stroke); }
+  .more-wrap { position: relative; flex-shrink: 0; }
+  .more-menu {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    width: 248px;
+    max-height: calc(100vh - 76px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--bar-border);
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 75;
+    text-align: left;
+  }
+  body.dark .more-menu {
+    background: rgba(28, 27, 25, 0.98);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .more-menu.open { display: flex; }
+  .more-sep { height: 1px; background: var(--bar-border); margin: 4px 2px; }
+  .more-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 32px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .more-row:hover { background: var(--bar-surface-hover); }
+  .more-menu button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .more-filter-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  .more-menu .ab-parent-trigger {
+    padding: 6px 8px;
+  }
+  .more-menu .ab-parent-list {
+    position: fixed;
+    z-index: 90;
+    margin-top: 0;
+    max-height: 240px;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--bar-border);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+  }
+  body.dark .more-menu .ab-parent-list {
+    background: rgba(34, 32, 30, 0.98);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .more-menu .ab-parent-opt-title {
+    font-weight: 500;
+  }
+  .more-menu .ab-parent-opt.active .ab-parent-opt-title {
+    font-weight: 600;
+  }
+  .top-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
   .mode-pill {
     display: inline-flex;
@@ -165,7 +291,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--bar-surface);
     white-space: nowrap;
   }
   .mode-pill .dot {
@@ -181,12 +307,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
   }
   .seg {
     display: inline-flex;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--bar-surface);
+    border: 1px solid var(--bar-border);
     border-radius: 8px;
     padding: 2px;
     gap: 1px;
@@ -194,7 +321,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .seg button {
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.82);
+    color: var(--bar-muted);
     padding: 4px 9px;
     border-radius: 6px;
     font-size: 11.5px;
@@ -202,16 +329,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-family: inherit;
     white-space: nowrap;
   }
-  .seg button:hover { color: #FFF; background: rgba(255, 255, 255, 0.08); }
+  .seg button:hover { color: var(--bar-fg); background: var(--bar-surface-hover); }
   .seg button.active {
     background: var(--accent);
     color: #FFF;
     font-weight: 600;
   }
   .btn {
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.09);
-    color: #FFF;
+    border: 1px solid var(--bar-stroke);
+    background: var(--bar-surface);
+    color: var(--bar-fg);
     padding: 5px 10px;
     border-radius: 8px;
     font-size: 11.5px;
@@ -222,10 +349,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     gap: 5px;
     white-space: nowrap;
   }
-  .btn:hover { background: rgba(255, 255, 255, 0.15); }
+  .btn:hover { background: var(--bar-surface-hover); }
   .btn.active, .btn.primary {
     background: var(--accent);
     border-color: var(--accent);
+    color: #FFF;
     font-weight: 600;
   }
   .badge {
@@ -241,15 +369,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     background: var(--accent);
     color: #FFF;
   }
-  .badge.zero { background: rgba(255, 255, 255, 0.18); }
+  .badge.zero { background: var(--bar-surface-active); color: var(--bar-muted); }
 
   .scrubber {
     display: none;
     align-items: center;
     gap: 10px;
     font-size: 11.5px;
-    color: #D5CFC4;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--bar-muted);
+    border-top: 1px solid var(--bar-border);
     padding-top: 7px;
   }
   .scrubber.open { display: flex; }
@@ -283,12 +411,317 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     top: 0;
     transform-origin: 0 0;
   }
-  body.is-zooming .topbar,
-  body.is-zooming .zoom-dock,
-  body.is-zooming .hint-pill,
-  body.is-zooming .overlap-banner {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+  /* ---------- Left Outline Navigator ---------- */
+  .nav-panel {
+    position: fixed;
+    top: var(--topbar-bottom, 64px);
+    left: 12px;
+    bottom: 66px;
+    width: 214px;
+    max-width: calc(100vw - 24px);
+    background: rgba(255, 255, 255, 0.97);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    z-index: 48;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateX(-240px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s cubic-bezier(.23,1,.32,1), opacity 0.16s ease;
+  }
+  body.dark .nav-panel { background: rgba(28, 28, 26, 0.97); }
+  .nav-panel.open { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .nav-panel.peek {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
+  }
+  .nav-edge-zone {
+    position: fixed;
+    left: 0;
+    top: var(--topbar-bottom, 64px);
+    bottom: 0;
+    width: 14px;
+    z-index: 47;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 4px;
+    cursor: pointer;
+    background: transparent;
+    transition: opacity 0.16s ease;
+  }
+  .nav-edge-pill {
+    width: 3px;
+    height: 48px;
+    border-radius: 999px;
+    background: var(--fg);
+    opacity: 0.26;
+    pointer-events: none;
+    transition: width 0.16s ease, height 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+  }
+  .nav-edge-zone:hover .nav-edge-pill,
+  .nav-edge-zone.peeking .nav-edge-pill {
+    width: 4px;
+    height: 64px;
+    opacity: 0.85;
+    background: var(--accent);
+  }
+  body.has-nav-panel .nav-edge-zone,
+  body.is-zooming .nav-edge-zone,
+  body.focus-mode .nav-edge-zone {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .nav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .nav-head-actions { display: inline-flex; gap: 4px; }
+  .nav-mini-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    border-radius: 6px;
+    font-size: 10.5px;
+    padding: 2px 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .nav-mini-btn:hover { color: var(--fg); }
+  .nav-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fg);
+    padding: 6px 8px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .nav-item:hover { background: var(--surface-2); }
+  .nav-item.active {
+    background: rgba(212, 83, 42, 0.12);
+    border-color: rgba(212, 83, 42, 0.36);
+    font-weight: 600;
+  }
+  .nav-item.is-patch { padding-left: 20px; font-size: 11px; color: var(--muted); }
+  .nav-item.is-patch.active { color: var(--fg); }
+  .nav-item.is-hidden { opacity: 0.42; }
+  .nav-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgba(128, 128, 128, 0.45);
+    flex-shrink: 0;
+  }
+  .nav-dot.adopt { background: var(--ok); }
+  .nav-dot.keep { background: var(--warn); }
+  .nav-dot.reject { background: var(--err); }
+  .nav-dot.patch { border-radius: 2px; background: #2B7A78; }
+  .nav-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    font-size: 10px;
+  }
+  .nav-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #FFF;
+  }
+  .nav-pill.err { background: var(--err); }
+  .nav-pill.pin { background: var(--pin-bg); }
+  .nav-pill.queued { background: var(--pin-draft); }
+  .nav-pill.patch { background: rgba(43, 122, 120, 0.16); color: #1F5E5B; font-weight: 600; }
+  body.dark .nav-pill.patch { color: #7DE2C6; background: rgba(125, 226, 198, 0.16); }
+  .nav-foot {
+    padding: 7px 10px;
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  /* ---------- Bottom Center Tool Dock ---------- */
+  .tool-dock {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 52;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--bar-bg);
+    color: var(--bar-fg);
+    border: 1px solid var(--bar-border);
+    border-radius: 12px;
+    padding: 4px;
+    box-shadow: var(--bar-shadow);
+    transition: left 0.2s ease, bottom 0.2s ease, transform 0.2s ease;
+  }
+  .tool-dock button {
+    border: none;
+    background: transparent;
+    color: var(--bar-muted);
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tool-dock button:hover { color: var(--bar-fg); background: var(--bar-surface-hover); }
+  .tool-dock button.active {
+    background: var(--accent);
+    color: #FFF;
+    font-weight: 600;
+  }
+  .tool-dock .kbd {
+    font-size: 9.5px;
+    opacity: 0.65;
+    padding: 0 3px;
+    border-radius: 3px;
+    border: 1px solid var(--bar-stroke);
+    line-height: 1.35;
+  }
+  /* ---------- Minimap ---------- */
+  .minimap {
+    position: fixed;
+    right: 14px;
+    bottom: 58px;
+    width: 172px;
+    height: 106px;
+    z-index: 49;
+    background: var(--minimap-bg);
+    border: 1px solid var(--bar-border);
+    border-radius: 11px;
+    box-shadow: var(--bar-shadow);
+    overflow: hidden;
+    cursor: crosshair;
+    transition: right 0.2s ease, opacity 0.16s ease, transform 0.16s ease;
+    touch-action: none;
+  }
+  .minimap.collapsed { opacity: 0; pointer-events: none; transform: translateY(8px) scale(0.96); }
+  .minimap > svg { display: block; width: 100%; height: 100%; }
+  .minimap-fit-btn {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 2;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--bar-border);
+    background: var(--bar-bg);
+    color: var(--bar-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.52;
+    transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .minimap-fit-btn { opacity: 0; }
+    .minimap:hover .minimap-fit-btn,
+    .minimap-fit-btn:focus-visible,
+    .minimap-fit-btn.active { opacity: 0.92; }
+  }
+  .minimap-fit-btn:hover {
+    background: var(--bar-surface-hover);
+    color: var(--bar-fg);
+    opacity: 1;
+  }
+  .minimap-fit-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .minimap-fit-btn svg { pointer-events: none; display: block; }
+  .minimap-item { fill: var(--minimap-item-fill); stroke: var(--minimap-item-stroke); stroke-width: 0.8; }
+  .minimap-item.is-patch { fill: rgba(43, 122, 120, 0.28); stroke: rgba(43, 122, 120, 0.68); }
+  body.dark .minimap-item.is-patch { fill: rgba(108, 224, 169, 0.34); stroke: rgba(108, 224, 169, 0.55); }
+  .minimap-item.adopt { fill: rgba(45, 138, 94, 0.55); }
+  .minimap-item.reject { fill: rgba(197, 48, 48, 0.3); }
+  .minimap-item.is-selected { fill: rgba(212, 83, 42, 0.28); stroke: var(--fg); stroke-width: 1.8; }
+  .minimap-item.adopt.is-selected { fill: rgba(45, 138, 94, 0.68); }
+  .minimap-item.reject.is-selected { fill: rgba(197, 48, 48, 0.42); }
+  .minimap-item.is-patch.is-selected { fill: rgba(43, 122, 120, 0.45); }
+  body.dark .minimap-item.is-patch.is-selected { fill: rgba(108, 224, 169, 0.48); }
+  .minimap-view {
+    fill: rgba(212, 83, 42, 0.14);
+    stroke: var(--minimap-view-stroke);
+    stroke-width: 1.5;
+    rx: 7;
+  }
+  body.has-right-drawer .minimap,
+  body.has-right-drawer .zoom-dock {
+    right: 344px;
+  }
+  body.has-right-drawer .tool-dock {
+    left: clamp(168px, calc((100vw - 556px) / 2), calc(100vw - 712px));
+  }
+  body.has-right-drawer.has-nav-panel .tool-dock {
+    left: clamp(392px, calc((100vw - 556px + 238px) / 2), calc(100vw - 712px));
+  }
+  @media (max-width: 1120px) {
+    body.has-right-drawer .tool-dock,
+    body.has-right-drawer.has-nav-panel .tool-dock {
+      left: 14px;
+      bottom: 60px;
+      transform: none;
+    }
+    body.has-right-drawer .minimap {
+      bottom: 108px;
+    }
   }
 
   /* ---------- Artboard ---------- */
@@ -302,6 +735,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     gap: 8px;
     user-select: text;
     contain: layout style;
+    will-change: transform;
   }
   .artboard.selected .phone {
     outline: 2px solid var(--accent);
@@ -328,6 +762,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   /* ---------- Lineage Edges Layer ---------- */
   #lineage-svg {
+    --lineage-main: var(--accent);
+    --lineage-patch: #2B7A78;
     position: absolute;
     left: 0;
     top: 0;
@@ -335,17 +771,41 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     pointer-events: none;
     z-index: 0;
   }
+  body.dark #lineage-svg {
+    --lineage-patch: #6FD6BC;
+  }
+  .lineage-edge-halo {
+    fill: none;
+    stroke: var(--canvas-bg);
+    stroke-width: 5.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.94;
+  }
   .lineage-edge {
     fill: none;
-    stroke: var(--accent);
-    stroke-width: 2.2;
+    stroke: var(--lineage-main);
+    stroke-width: 1.85;
     stroke-linecap: round;
-    opacity: 0.65;
+    stroke-linejoin: round;
+    opacity: 0.86;
   }
   .lineage-edge.patch {
-    stroke-dasharray: 6 4;
-    stroke: #2B7A78;
-    opacity: 0.78;
+    stroke-dasharray: 5.5 4.5;
+    stroke: var(--lineage-patch);
+    opacity: 0.86;
+  }
+  .lineage-dot-halo {
+    fill: var(--canvas-bg);
+    stroke: none;
+  }
+  .lineage-dot {
+    fill: var(--surface);
+    stroke: var(--lineage-main);
+    stroke-width: 1.8;
+  }
+  .lineage-dot.patch {
+    stroke: var(--lineage-patch);
   }
   .artboard.is-patch {
     z-index: 5;
@@ -429,41 +889,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     flex-wrap: wrap;
   }
   .dec-btn {
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--muted);
-    padding: 2px 7px;
-    border-radius: 999px;
-    font-size: 10.5px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(245, 241, 232, 0.8);
+    padding: 3px 9px;
+    border-radius: 7px;
+    font-size: 11px;
     cursor: pointer;
     font-family: inherit;
     font-weight: 600;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
-  .dec-btn:hover { color: var(--fg); }
-  .dec-btn.active.adopt { background: var(--ok); border-color: var(--ok); color: #FFF; }
-  .dec-btn.active.keep { background: var(--warn); border-color: var(--warn); color: #FFF; }
-  .dec-btn.active.reject { background: var(--err); border-color: var(--err); color: #FFF; }
+  .dec-btn:hover { color: #FFF; background: rgba(255, 255, 255, 0.15); }
+  .dec-btn.active.adopt { background: rgba(45, 138, 94, 0.28); border-color: rgba(108, 224, 169, 0.55); color: #8BF0BF; }
+  .dec-btn.active.keep { background: rgba(183, 121, 31, 0.30); border-color: rgba(245, 203, 118, 0.55); color: #F9D991; }
+  .dec-btn.active.reject { background: rgba(192, 57, 43, 0.30); border-color: rgba(255, 155, 145, 0.55); color: #FFB3AB; }
   .ab-group-tag {
     font-size: 10px;
     color: var(--muted);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    background: var(--bar-surface);
     border-radius: 5px;
-    padding: 1px 5px;
-    max-width: 110px;
+    padding: 2px 6px;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .ab-select-parent {
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--fg);
-    border-radius: 6px;
-    font-size: 10.5px;
-    padding: 2px 4px;
-    font-family: inherit;
-    max-width: 176px;
   }
 
   .filter-bar {
@@ -487,9 +937,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     position: fixed;
     inset: 0;
     z-index: 90;
-    background: rgba(14, 14, 13, 0.86);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: rgba(14, 14, 13, 0.94);
     display: none;
     flex-direction: column;
     align-items: center;
@@ -512,6 +960,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     gap: 8px;
     flex-wrap: wrap;
   }
+  .focus-head .btn {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.10);
+    color: #F5F1E8;
+  }
+  .focus-head .btn:hover { background: rgba(255, 255, 255, 0.18); }
+  .focus-head .btn.active, .focus-head .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFF;
+  }
   .focus-body {
     flex: 1;
     width: 100%;
@@ -527,32 +986,478 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
 
   .artboard-head {
+    position: relative;
     background: var(--surface);
     color: var(--fg);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 9px 11px;
+    border-radius: 10px;
+    padding: 6px 10px;
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+    gap: 5px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
     cursor: grab;
     user-select: none;
+    z-index: 12;
   }
   .artboard-head:active { cursor: grabbing; }
+  .artboard:hover, .artboard.selected, .artboard:focus-within { z-index: 25; }
+  .artboard.ab-menu-open { z-index: 60; }
+  .artboard.dragging { z-index: 40; }
   .ab-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .ab-title {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     display: flex;
     align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .ab-hover-bar {
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    bottom: 100%;
+    padding-bottom: 7px;
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .artboard:hover .ab-hover-bar,
+  .artboard.selected .ab-hover-bar,
+  .artboard:focus-within .ab-hover-bar,
+  .artboard.ab-menu-open .ab-hover-bar {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .artboard.dragging .ab-hover-bar {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .ab-hover-bar button:focus-visible,
+  .ab-menu button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .ab-hover-inner {
+    position: relative;
+    background: var(--bar-bg);
+    border: 1px solid var(--bar-border);
+    border-radius: 12px;
+    padding: 5px;
+    box-shadow: 0 10px 28px rgba(20, 20, 19, 0.12), 0 1px 2px rgba(20, 20, 19, 0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  body.dark .ab-hover-inner {
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  .ab-bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .ab-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--bar-surface);
+    padding: 2px;
+    border-radius: 8px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+  .ab-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bar-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+  }
+  .ab-seg-btn:hover {
+    color: var(--bar-fg);
+    background: var(--bar-surface-hover);
+  }
+  .ab-seg-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+  .ab-seg-btn.active.adopt {
+    background: rgba(45, 138, 94, 0.15);
+    color: #1B6842;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(45, 138, 94, 0.22);
+  }
+  body.dark .ab-seg-btn.active.adopt {
+    background: rgba(74, 210, 145, 0.18);
+    color: #76E6B0;
+    box-shadow: inset 0 0 0 1px rgba(118, 230, 176, 0.28);
+  }
+  .ab-seg-btn.active.keep {
+    background: rgba(196, 131, 24, 0.15);
+    color: #8A5607;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(196, 131, 24, 0.24);
+  }
+  body.dark .ab-seg-btn.active.keep {
+    background: rgba(240, 180, 64, 0.18);
+    color: #F5CB76;
+    box-shadow: inset 0 0 0 1px rgba(245, 203, 118, 0.28);
+  }
+  .ab-seg-btn.active.reject {
+    background: rgba(192, 57, 43, 0.13);
+    color: #9E2B20;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.22);
+  }
+  body.dark .ab-seg-btn.active.reject {
+    background: rgba(235, 100, 86, 0.18);
+    color: #FF9B91;
+    box-shadow: inset 0 0 0 1px rgba(255, 155, 145, 0.28);
+  }
+  .ab-bar-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .ab-act-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--bar-surface);
+    color: var(--bar-fg);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, filter 0.13s ease;
+  }
+  .ab-act-btn:hover { background: var(--bar-surface-hover); }
+  .ab-act-btn svg { width: 13.5px; height: 13.5px; flex-shrink: 0; }
+  .ab-act-btn.primary {
+    background: var(--accent);
+    color: #FFF;
+  }
+  .ab-act-btn.primary:hover { filter: brightness(0.94); background: var(--accent); }
+  .ab-act-btn.primary.blocked { background: var(--err); }
+  .ab-act-btn.soft-teal {
+    background: rgba(43, 122, 120, 0.12);
+    color: #1B5451;
+    border-color: rgba(43, 122, 120, 0.22);
+  }
+  .ab-act-btn.soft-teal:hover { background: rgba(43, 122, 120, 0.2); }
+  .ab-act-btn.soft-teal.active {
+    background: #2B7A78;
+    color: #FFF;
+    border-color: #2B7A78;
+  }
+  body.dark .ab-act-btn.soft-teal { color: #7DE2C6; border-color: rgba(125, 226, 198, 0.28); }
+  .ab-act-btn.merge {
+    background: var(--ok);
+    color: #FFF;
+  }
+  .ab-act-btn.merge:hover { filter: brightness(0.94); background: var(--ok); }
+  .ab-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--bar-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease;
+  }
+  .ab-icon-btn:hover {
+    background: var(--bar-surface-hover);
+    color: var(--bar-fg);
+  }
+  .ab-icon-btn.branch:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .ab-icon-btn.active {
+    background: var(--bar-surface-active);
+    color: var(--bar-fg);
+    border-color: var(--bar-stroke);
+  }
+  .ab-icon-btn svg { width: 15px; height: 15px; }
+  .ab-dirty-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 2px;
+    border-top: 1px solid var(--bar-border);
+    font-size: 11px;
+    color: var(--accent);
+  }
+  .ab-dirty-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .ab-dirty-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .ab-dirty-btns .ab-btn {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+  .ab-more-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .ab-menu {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: -5px;
+    width: 248px;
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--bar-border);
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 80;
+    text-align: left;
+  }
+  body.dark .ab-menu {
+    background: rgba(28, 27, 25, 0.98);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .ab-menu.open { display: flex; }
+  .ab-menu-section {
+    padding: 4px 8px 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+  .ab-menu-sep {
+    height: 1px;
+    background: var(--bar-border);
+    margin: 4px 2px;
+  }
+  .ab-parent-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--bar-border);
+    background: var(--bar-surface);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.13s ease, border-color 0.13s ease;
+  }
+  .ab-parent-trigger:hover {
+    background: var(--bar-surface-hover);
+  }
+  .ab-parent-trigger.expanded {
+    border-color: var(--accent);
+    background: var(--surface);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .ab-parent-trigger-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ab-parent-trigger-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-parent-trigger-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-parent-chev {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+    flex-shrink: 0;
+    transition: transform 0.16s ease;
+  }
+  .ab-parent-trigger.expanded .ab-parent-chev {
+    transform: rotate(180deg);
+    color: var(--accent);
+  }
+  .ab-parent-list {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 260px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-top: 4px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bar-surface);
+    border: 1px solid var(--bar-border);
+  }
+  .ab-parent-list.open { display: flex; }
+  .ab-parent-opt {
+    width: 100%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--fg);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .ab-parent-opt:hover { background: var(--bar-surface-hover); }
+  .ab-parent-opt.active { background: var(--accent-soft); }
+  .ab-parent-opt-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ab-parent-opt-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-parent-opt.active .ab-parent-opt-title { color: var(--accent); }
+  .ab-parent-opt-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-parent-check {
+    width: 14px;
+    height: 14px;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .ab-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .ab-menu-item:hover { background: var(--bar-surface-hover); }
+  .ab-menu-item svg { width: 14.5px; height: 14.5px; color: var(--muted); flex-shrink: 0; }
+  .ab-menu-item.muted { color: var(--muted); }
+  .ab-menu-item.muted:hover { background: var(--bar-surface); }
+  .ab-menu-item.danger { color: var(--err); }
+  .ab-menu-item.danger svg { color: var(--err); }
+  .ab-menu-item.danger:hover { background: rgba(192, 57, 43, 0.09); }
+  body.dark .ab-menu-item.danger:hover { background: rgba(235, 100, 86, 0.14); }
+  .ab-menu-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .ab-menu-meta-val {
+    color: var(--fg);
+    font-weight: 500;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .drag-grip {
     color: var(--muted);
@@ -568,11 +1473,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     color: #FFF;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .lamp.ok { background: var(--ok); }
   .lamp.warn { background: var(--warn); }
@@ -671,6 +1578,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     border: 1px solid var(--border);
     box-shadow: var(--shadow);
     overflow: hidden;
+    contain: layout style paint;
     transition: background 0.2s ease, color 0.2s ease;
   }
   .wechat-head {
@@ -1171,18 +2079,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     z-index: 50;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     background: var(--bar-bg);
     color: var(--bar-fg);
     border: 1px solid var(--bar-border);
     border-radius: 11px;
-    padding: 5px 7px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    padding: 4px 6px;
+    box-shadow: var(--bar-shadow);
+    transition: right 0.2s ease;
   }
   .zoom-dock button {
     border: none;
     background: transparent;
-    color: #FFF;
+    color: var(--bar-fg);
     padding: 4px 8px;
     border-radius: 6px;
     font-size: 12px;
@@ -1190,7 +2099,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-family: inherit;
     min-width: 28px;
   }
-  .zoom-dock button:hover { background: rgba(255, 255, 255, 0.14); }
+  .zoom-dock button:hover { background: var(--bar-surface-hover); }
   .zoom-dock button.active {
     background: var(--accent);
     color: #FFF;
@@ -1206,7 +2115,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     align-items: center;
     gap: 8px;
     border: 1px solid rgba(196, 127, 23, 0.55);
-    background: rgba(34, 29, 21, 0.92);
+    background: rgba(34, 29, 21, 0.96);
     color: #F6DFB1;
     font-size: 11.5px;
     font-weight: 600;
@@ -1214,7 +2123,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-radius: 999px;
     cursor: pointer;
     font-family: inherit;
-    backdrop-filter: blur(8px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
   }
   .overlap-banner.show { display: inline-flex; }
@@ -1224,25 +2132,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     text-align: center;
     font-size: 11.5px;
     font-variant-numeric: tabular-nums;
-    color: #E6E0D5;
+    color: var(--bar-muted);
   }
 
   .hint-pill {
     position: fixed;
-    left: 14px;
-    bottom: 14px;
-    z-index: 45;
-    background: rgba(20, 20, 19, 0.78);
+    left: 50%;
+    bottom: 62px;
+    transform: translateX(-50%) translateY(6px);
+    z-index: 46;
+    background: rgba(20, 20, 19, 0.94);
     color: #E8E3D9;
     font-size: 11px;
-    padding: 6px 11px;
+    padding: 5px 12px;
     border-radius: 999px;
-    backdrop-filter: blur(8px);
     pointer-events: none;
-    max-width: calc(100vw - 260px);
+    max-width: calc(100vw - 40px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .hint-pill.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
   }
 
   /* ---------- Popover Modal (Composer / Text Editor) ---------- */
@@ -1303,6 +2217,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     outline: none;
   }
   .popover textarea:focus { border-color: var(--accent); }
+  /* 透明轨道并上下内缩，避免原生直角滚动条盖住圆角边框 */
+  .popover textarea::-webkit-scrollbar { width: 10px; height: 10px; }
+  .popover textarea::-webkit-scrollbar-track { background: transparent; margin: 6px 0; }
+  .popover textarea::-webkit-scrollbar-thumb {
+    background-color: rgba(20, 20, 19, 0.22);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  .popover textarea::-webkit-scrollbar-thumb:hover { background-color: rgba(20, 20, 19, 0.36); }
+  body.dark .popover textarea::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.24); }
+  body.dark .popover textarea::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.38); }
+  .popover textarea::-webkit-scrollbar-corner { background: transparent; }
   .popover-foot {
     display: flex;
     align-items: center;
@@ -1314,9 +2241,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .popover-foot .btns { display: flex; gap: 6px; }
   .cp-mode-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  #comment-popover {
+    width: 380px;
+  }
+  #comment-popover textarea {
+    resize: none;
+    min-height: 82px;
   }
   .cp-seg {
     display: inline-flex;
@@ -1350,6 +2285,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     background: var(--accent);
     color: #FFF;
   }
+  .cp-scope-seg .cp-seg-btn.active,
+  .cp-count-seg .cp-seg-btn.active {
+    box-shadow: inset 0 0 0 1px rgba(201, 100, 66, 0.42), 0 1px 2px rgba(0, 0, 0, 0.08);
+    color: var(--fg);
+  }
   .c-mode-badge {
     display: inline-flex;
     align-items: center;
@@ -1382,47 +2322,221 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
   }
   #toast.show { opacity: 1; }
+  /* ---------- Custom Tooltip ---------- */
+  .ab-icon-btn svg,
+  .ab-act-btn svg,
+  .ab-menu-item svg,
+  .tool-dock .kbd {
+    pointer-events: none;
+  }
+  #wx-tip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 200;
+    pointer-events: none;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: #1B1B19;
+    color: #F7F5F0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+    font-size: 11.5px;
+    line-height: 1.4;
+    font-weight: 500;
+    white-space: normal;
+    word-break: break-word;
+    opacity: 0;
+    transform: translate3d(-9999px, -9999px, 0);
+    transition: opacity 0.12s ease;
+  }
+  #wx-tip.show { opacity: 1; }
+  body.dark #wx-tip {
+    background: #2C2B28;
+    color: #F5F1E8;
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  }
+  body.is-zooming #wx-tip { opacity: 0 !important; }
+  /* ---------- Compare Sync Mode ---------- */
+  .compare-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px 2px 8px;
+    border-radius: 999px;
+    background: rgba(43, 122, 120, 0.14);
+    border: 1px solid rgba(43, 122, 120, 0.34);
+    color: #1A5C59;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .compare-pill[hidden] { display: none; }
+  body.dark .compare-pill {
+    background: rgba(125, 226, 198, 0.14);
+    border-color: rgba(125, 226, 198, 0.36);
+    color: #8DE8CE;
+  }
+  .compare-pill button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 2px 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    line-height: 1.3;
+  }
+  .compare-pill button:hover { background: rgba(43, 122, 120, 0.18); }
+  body.dark .compare-pill button:hover { background: rgba(125, 226, 198, 0.22); }
+  .artboard.is-comparing .phone {
+    outline: 2px solid rgba(43, 122, 120, 0.56);
+    outline-offset: 2px;
+  }
+  body.dark .artboard.is-comparing .phone {
+    outline-color: rgba(125, 226, 198, 0.58);
+  }
+  .nav-mini-btn.active {
+    background: rgba(43, 122, 120, 0.18);
+    border-color: rgba(43, 122, 120, 0.42);
+    color: #1A5C59;
+    font-weight: 600;
+  }
+  body.dark .nav-mini-btn.active {
+    background: rgba(125, 226, 198, 0.2);
+    border-color: rgba(125, 226, 198, 0.44);
+    color: #8DE8CE;
+  }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .nav-row .nav-item { flex: 1 1 auto; min-width: 0; }
+  .nav-cmp-btn {
+    flex: 0 0 22px;
+    height: 22px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+    opacity: 0.28;
+    font-family: inherit;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .nav-row:hover .nav-cmp-btn,
+  .nav-cmp-btn:focus-visible { opacity: 0.85; background: var(--surface-2); }
+  .nav-cmp-btn.checked {
+    opacity: 1;
+    background: rgba(43, 122, 120, 0.16);
+    border-color: rgba(43, 122, 120, 0.42);
+    color: #1A5C59;
+  }
+  body.dark .nav-cmp-btn.checked {
+    background: rgba(125, 226, 198, 0.2);
+    border-color: rgba(125, 226, 198, 0.46);
+    color: #8DE8CE;
+  }
+  .mirror-ripple {
+    position: fixed;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border-radius: 50%;
+    border: 2px solid #2B7A78;
+    background: rgba(43, 122, 120, 0.18);
+    pointer-events: none;
+    z-index: 160;
+    animation: wx-mirror-pulse 0.46s ease-out forwards;
+  }
+  @keyframes wx-mirror-pulse {
+    0% { transform: scale(0.45); opacity: 0.95; }
+    100% { transform: scale(1.65); opacity: 0; }
+  }
+  #canvas-viewport.mode-browse [data-hscroll="1"],
+  #focus-stage [data-hscroll="1"] {
+    cursor: grab;
+  }
+  #canvas-viewport.mode-browse [data-hscroll="1"].is-hdragging,
+  #canvas-viewport.mode-browse [data-hscroll="1"].is-hdragging *,
+  #focus-stage [data-hscroll="1"].is-hdragging,
+  #focus-stage [data-hscroll="1"].is-hdragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
 </style>
 </head>
 <body>
   <header class="topbar" id="topbar">
     <div class="bar-row">
       <div class="meta">
+        <button type="button" class="nav-toggle-btn" id="nav-toggle-btn" onclick="toggleNavPanel()" title="展开/收起左侧画板大纲">大纲</button>
         <strong title="__TITLE__">__TITLE__</strong>
         <span id="mode-pill" class="mode-pill offline"><span class="dot"></span><span id="mode-pill-text">离线单文件</span></span>
       </div>
-      <div class="controls">
+      <div class="top-center">
         <div class="seg" role="group" aria-label="视口宽度">
           <button type="button" data-vp="375" onclick="setViewport(375)">375</button>
           <button type="button" data-vp="393" onclick="setViewport(393)">393</button>
           <button type="button" data-vp="677" onclick="setViewport(677)">677</button>
         </div>
-        <div class="seg" role="group" aria-label="工具模式">
-          <button type="button" data-tool="browse" onclick="setTool('browse')" title="浏览与点击交互 (V)">浏览</button>
-          <button type="button" data-tool="edit" onclick="setTool('edit')" title="双击改字 / 拖图换图 (E)">改字换图</button>
-          <button type="button" data-tool="sort" onclick="setTool('sort')" title="顶层模块上下排序 (S)">排序</button>
-          <button type="button" data-tool="comment" onclick="setTool('comment')" title="点击画板钉批注 (C)">钉批注</button>
+      </div>
+      <div class="controls">
+        <div class="compare-pill" id="compare-pill" hidden>
+          <span id="compare-pill-label">对比</span>
+          <button type="button" onclick="fitCompareView()" title="将对比画板并排居中">居中</button>
+          <button type="button" onclick="replayCompare()" title="重置展开状态并从 0s 同步播放">重播</button>
+          <button type="button" onclick="toggleCompareSync(false)" title="退出同步对比 (M)" aria-label="退出同步对比">×</button>
         </div>
         <button type="button" class="btn" id="drawer-btn" onclick="toggleDrawer()">批注 <span class="badge zero" id="pending-badge">0</span></button>
-        <button type="button" class="btn" id="pins-vis-btn" onclick="togglePinsVisible()" title="显示或隐藏画板上的图钉 (H)">隐钉</button>
         <button type="button" class="btn" id="trash-btn" onclick="toggleTrashDrawer()" title="回收站与批量清理">回收站 <span class="badge zero" id="trash-badge">0</span></button>
-        <div class="filter-bar">
-          <select id="filter-decision" onchange="applyFilters()" aria-label="按决策筛选">
-            <option value="">全部状态</option>
-            <option value="hide_reject">隐藏已弃用</option>
-            <option value="adopt">已采纳</option>
-            <option value="keep">保留</option>
-            <option value="reject">已弃用</option>
-            <option value="undecided">未决定</option>
-          </select>
-          <select id="filter-group" onchange="applyFilters()" aria-label="按目录筛选" style="display:none;">
-            <option value="">全部目录</option>
-          </select>
+        <div class="more-wrap">
+          <button type="button" class="btn" id="more-btn" aria-haspopup="menu" aria-expanded="false" onclick="toggleMoreMenu(event)" title="更多选项">⋯</button>
+          <div class="more-menu" id="more-menu" role="menu">
+            <div class="more-filter-wrap" id="filter-decision-wrap">
+              <div class="ab-menu-section">状态筛选</div>
+              <button type="button" class="ab-parent-trigger" id="filter-decision-trigger" aria-expanded="false" aria-controls="filter-decision-list" onclick="toggleMoreAccordion('decision', event)">
+                <span class="ab-parent-trigger-body">
+                  <span class="ab-parent-trigger-title" id="filter-decision-label">全部状态</span>
+                </span>
+                <svg class="ab-parent-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              </button>
+              <div class="ab-parent-list" id="filter-decision-list" role="listbox" aria-label="按决策筛选"></div>
+            </div>
+            <div class="more-filter-wrap" id="filter-group-row" style="display:none; margin-top:4px;">
+              <div class="ab-menu-section">目录筛选</div>
+              <button type="button" class="ab-parent-trigger" id="filter-group-trigger" aria-expanded="false" aria-controls="filter-group-list" onclick="toggleMoreAccordion('group', event)">
+                <span class="ab-parent-trigger-body">
+                  <span class="ab-parent-trigger-title" id="filter-group-label">全部目录</span>
+                </span>
+                <svg class="ab-parent-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              </button>
+              <div class="ab-parent-list" id="filter-group-list" role="listbox" aria-label="按目录筛选"></div>
+            </div>
+            <div class="more-sep"></div>
+            <button type="button" class="more-row" id="pins-vis-btn" onclick="togglePinsVisible()">隐藏画板图钉 (H)</button>
+            <button type="button" class="more-row" onclick="toggleAvoidOverlap(); closeMoreMenu();">切换防重叠 / 自由叠放</button>
+            <button type="button" class="more-row" onclick="toggleMinimap(); closeMoreMenu();">显示 / 隐藏小地图</button>
+            <div class="more-sep"></div>
+            <button type="button" class="more-row" id="smil-mode-btn" onclick="toggleSmilPlayAll(); closeMoreMenu();">动画: 仅选中/悬停 (省电)</button>
+            <button type="button" class="more-row" id="compare-mode-btn" onclick="toggleCompareSync(); closeMoreMenu();">同步对比: 关 (M)</button>
+            <button type="button" class="more-row" onclick="toggleScrubber(); closeMoreMenu();">SMIL 时间轴</button>
+            <button type="button" class="more-row" onclick="replayAll(); closeMoreMenu();">重播全部动画</button>
+            <button type="button" class="more-row" onclick="saveFeedbackCopy(); closeMoreMenu();">保存离线副本 HTML</button>
+            <button type="button" class="more-row" id="dark-btn" onclick="toggleDark(); closeMoreMenu();">切换深色模式</button>
+          </div>
         </div>
-        <button type="button" class="btn" onclick="saveFeedbackCopy()" title="导出包含最新批注、采纳状态与血缘连线的独立 HTML 副本">保存副本</button>
-        <button type="button" class="btn" onclick="toggleScrubber()">时间轴</button>
-        <button type="button" class="btn" onclick="replayAll()">重播</button>
-        <button type="button" class="btn" id="dark-btn" onclick="toggleDark()">深色</button>
       </div>
     </div>
     <div class="scrubber" id="scrubber-row">
@@ -1430,8 +2544,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <label for="time-range">SMIL</label>
       <input id="time-range" type="range" min="0" max="__MAX_DUR__" step="0.1" value="0" oninput="scrubTime(this.value)" />
       <span id="time-readout" style="min-width:74px;text-align:right;font-variant-numeric:tabular-nums;">0.0s / __MAX_DUR__s</span>
+      <button type="button" class="btn" onclick="toggleScrubber()">收起</button>
     </div>
   </header>
+
+  <div class="nav-edge-zone" id="nav-edge-zone" role="button" tabindex="-1" aria-label="悬停或点击展开画板大纲" title="悬停或点击展开画板大纲">
+    <span class="nav-edge-pill" aria-hidden="true"></span>
+  </div>
+  <aside class="nav-panel" id="nav-panel" aria-label="画板大纲导航">
+    <div class="nav-head">
+      <span id="nav-count-title">画板大纲</span>
+      <div class="nav-head-actions">
+        <button type="button" class="nav-mini-btn" id="nav-cmp-toggle" onclick="toggleCompareSync()" title="同步对比模式：时间轴与点击交互同步 (M)">对比</button>
+        <button type="button" class="nav-mini-btn" onclick="autoArrange(true)" title="按血缘自动齐排">齐排</button>
+        <button type="button" class="nav-mini-btn" id="nav-pin-btn" onclick="onNavPinBtnClick()" title="收起大纲">收起</button>
+      </div>
+    </div>
+    <div class="nav-list" id="nav-list"></div>
+    <div class="nav-foot">
+      <span>Shift+1 适应 · Shift+2 定位</span>
+    </div>
+  </aside>
 
   <div id="canvas-viewport">
     <div id="canvas-world"></div>
@@ -1501,17 +2634,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <div class="pin-cluster-menu" id="pin-cluster-menu" role="menu" aria-label="聚合批注列表"></div>
 
-  <div class="hint-pill" id="hint-pill">拖曳空白处平移 · 滚轮缩放 · 拖画板标题栏摆位 · 按 C 钉批注</div>
+  <div class="hint-pill" id="hint-pill"></div>
 
   <button type="button" class="overlap-banner" id="overlap-banner" onclick="autoArrange(true)">发现画板重叠 · 一键齐排</button>
 
+  <div class="tool-dock" role="group" aria-label="工具模式">
+    <button type="button" data-tool="browse" onclick="setTool('browse')" title="浏览与点击交互 (V)">浏览 <span class="kbd">V</span></button>
+    <button type="button" data-tool="edit" onclick="setTool('edit')" title="双击改字 / 拖图换图 (E)">改字换图 <span class="kbd">E</span></button>
+    <button type="button" data-tool="sort" onclick="setTool('sort')" title="顶层模块上下排序 (S)">排序 <span class="kbd">S</span></button>
+    <button type="button" data-tool="comment" onclick="setTool('comment')" title="点击画板钉批注 (C)">钉批注 <span class="kbd">C</span></button>
+  </div>
+
+  <div class="minimap" id="minimap" aria-label="画布小地图（点击定位 / 拖拽视口框平移）">
+    <svg id="minimap-svg"></svg>
+    <button type="button" class="minimap-fit-btn" id="minimap-fit-btn" onclick="toggleMinimapAutoFit(event)" aria-label="当前：固定 172×106（点此自适应比例）" aria-pressed="false" data-tip="当前：固定 172×106（点此自适应比例）">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V3a1 1 0 0 1 1-1h3M10 2h3a1 1 0 0 1 1 1v3M14 10v3a1 1 0 0 1-1 1h-3M6 14H3a1 1 0 0 1-1-1v-3"/></svg>
+    </button>
+  </div>
+
   <div class="zoom-dock">
-    <button type="button" onclick="zoomBy(0.85)" title="缩小">-</button>
-    <span class="zoom-readout" id="zoom-readout">100%</span>
-    <button type="button" onclick="zoomBy(1.18)" title="放大">+</button>
-    <button type="button" onclick="fitAll()" title="适应全部画板">适应</button>
-    <button type="button" onclick="autoArrange(true)" title="自动齐排画板">齐排</button>
-    <button type="button" id="avoid-overlap-btn" onclick="toggleAvoidOverlap()" title="自动防重叠开关（开：启动/拖放/切宽度自动避让或齐排；关：允许自由叠放并仅提示）">防重叠</button>
+    <button type="button" onclick="zoomStep(-1)" title="缩小 (-)">-</button>
+    <span class="zoom-readout" id="zoom-readout" onclick="zoomToPreset(1)" style="cursor:pointer;" title="点击回到 100% (Shift+0)">100%</span>
+    <button type="button" onclick="zoomStep(1)" title="放大 (+)">+</button>
+    <button type="button" onclick="fitAll()" title="适应全部画板 (Shift+1)">适应</button>
+    <button type="button" id="minimap-btn" onclick="toggleMinimap()" title="显示/隐藏小地图">图</button>
   </div>
 
   <!-- Comment Composer Popover -->
@@ -1564,6 +2710,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 
   <div id="toast"></div>
+  <div id="wx-tip" role="tooltip" aria-hidden="true"></div>
 
   <script type="application/json" id="wxsvg-feedback-data">__FEEDBACK_JSON__</script>
   <script>
@@ -1622,9 +2769,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     let toolMode = 'browse'; // browse | edit | sort | comment
     let drawerOpen = false;
     let trashDrawerOpen = false;
+    let navOpen = window.innerWidth >= 960;
+    let navPeek = false;
+    let _navPeekOpenTimer = 0;
+    let _navPeekCloseTimer = 0;
+    let _navPeekCooldownUntil = 0;
+    let minimapOpen = true;
+    let minimapAutoFit = false;
+    let _camAnimId = 0;
+    let _camAnim = null;
+    let _settleTimer = 0;
+    let _hintTimer = 0;
+    let _rawLogZ = 0;
+    let _gestureBaseZ = 1;
+    let _gestureActive = false;
     let trashItems = [];
     let hiddenKeys = [];
     let isPlaying = true;
+    let smilPlayAll = false;
+    let compareSync = false;
+    let compareKeys = [];
+    let _mirroringClick = false;
+    let _smilCullTimer = 0;
+    let hoveredVariantIdx = -1;
     let spaceDown = false;
     let currentVp = 375;
     let autoAvoidOverlap = true;
@@ -1677,27 +2844,28 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     let _layoutSaveTimer = 0;
     let _zoomIdleTimer = 0;
     let _isZooming = false;
-    function markZoomActive() {
+    function beginCamZoom() {
+      if (_zoomIdleTimer) { clearTimeout(_zoomIdleTimer); _zoomIdleTimer = 0; }
       if (!_isZooming) {
         _isZooming = true;
         document.body.classList.add('is-zooming');
-        if (isPlaying) {
-          getAllSvgs().forEach(svg => {
-            if (typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
-          });
-        }
+        clearNavPeek(true);
+        syncArtboardSmil();
       }
+    }
+    function scheduleEndZoom(delay = 180) {
       if (_zoomIdleTimer) clearTimeout(_zoomIdleTimer);
       _zoomIdleTimer = setTimeout(() => {
         _zoomIdleTimer = 0;
+        if (_camAnim) return;
         _isZooming = false;
         document.body.classList.remove('is-zooming');
-        if (isPlaying) {
-          getAllSvgs().forEach(svg => {
-            if (typeof svg.unpauseAnimations === 'function') svg.unpauseAnimations();
-          });
-        }
-      }, 160);
+        syncArtboardSmil();
+      }, delay);
+    }
+    function markZoomActive() {
+      beginCamZoom();
+      scheduleEndZoom(160);
     }
     function scheduleSaveLayout() {
       if (_layoutSaveTimer) clearTimeout(_layoutSaveTimer);
@@ -1706,11 +2874,148 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         saveJson(LAYOUT_KEY, { cam, artboardPos });
       }, 250);
     }
+    const CAM_MIN = 0.1, CAM_MAX = 8.0, CAM_STOPS = [0.1, 0.25, 0.5, 1, 2, 4, 8];
+    const CAM_RATE = 0.998; // momentum decay per ms (~500ms tau)
+    const _reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const _clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    function _easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+    function _easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+    function clampScale(s) { return _clamp(s, CAM_MIN, CAM_MAX); }
+    function rubberScale(z, min = CAM_MIN, max = CAM_MAX, stretch = 1.25) {
+      if (_reducedMotion()) return _clamp(z, min, max);
+      const band = (o, d) => d * (1 - 1 / (o * 0.55 / d + 1));
+      const D = Math.log(stretch), L = Math.log(Math.max(1e-4, z));
+      if (L > Math.log(max)) return max * Math.exp(band(L - Math.log(max), D));
+      if (L < Math.log(min)) return min / Math.exp(band(Math.log(min) - L, D));
+      return z;
+    }
+    function normalizeWheel(e) {
+      const pageH = (typeof viewportEl !== 'undefined' && viewportEl && viewportEl.clientHeight) || window.innerHeight || 800;
+      const k = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? pageH : 1);
+      let dx = e.deltaX * k, dy = e.deltaY * k;
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && Math.abs(dy) >= Math.abs(dx)) { dx = dy; dy = 0; }
+      return { dx, dy, pinch: !!(e.ctrlKey || e.metaKey) };
+    }
+    function nextZoomStop(z, dir) {
+      if (dir > 0) return CAM_STOPS.find(s => s > z * 1.02) ?? CAM_STOPS[CAM_STOPS.length - 1];
+      for (let i = CAM_STOPS.length - 1; i >= 0; i--) { if (CAM_STOPS[i] < z / 1.02) return CAM_STOPS[i]; }
+      return CAM_STOPS[0];
+    }
+    function getSafeInsets() {
+      const tb = document.getElementById('topbar');
+      const top = tb ? Math.ceil(tb.getBoundingClientRect().bottom + 14) : 68;
+      const left = navOpen ? 238 : 18;
+      const right = (drawerOpen || trashDrawerOpen) ? 348 : 18;
+      const bottom = 74;
+      return { top, right, bottom, left };
+    }
+    function stopCamAnim() {
+      if (_camAnimId) { cancelAnimationFrame(_camAnimId); _camAnimId = 0; }
+      _camAnim = null;
+    }
+    function runCamAnim(stepFn, duration, doneFn) {
+      stopCamAnim();
+      if (_reducedMotion() || duration <= 0) {
+        const fin = stepFn(1, duration);
+        cam = { x: fin.x, y: fin.y, scale: fin.scale };
+        _rawLogZ = Math.log(cam.scale);
+        applyCamera(true);
+        if (doneFn) doneFn();
+        return;
+      }
+      const t0 = performance.now();
+      _camAnim = { t0, duration, stepFn, doneFn };
+      beginCamZoom();
+      const tick = (now) => {
+        if (!_camAnim) return;
+        const elapsed = now - t0;
+        const u = _clamp(elapsed / Math.max(1, duration), 0, 1);
+        const nxt = stepFn(u, elapsed);
+        cam = { x: nxt.x, y: nxt.y, scale: nxt.scale };
+        _rawLogZ = Math.log(cam.scale);
+        applyCamera(false);
+        if (u >= 1) {
+          const cb = _camAnim.doneFn;
+          _camAnim = null;
+          _camAnimId = 0;
+          scheduleSaveLayout();
+          scheduleEndZoom(180);
+          if (cb) cb();
+          return;
+        }
+        _camAnimId = requestAnimationFrame(tick);
+      };
+      _camAnimId = requestAnimationFrame(tick);
+    }
+    function buildFlight(from, to, vw, vh) {
+      const rho = 1.4;
+      const c0x = (vw / 2 - from.x) / from.scale, c0y = (vh / 2 - from.y) / from.scale;
+      const c1x = (vw / 2 - to.x) / to.scale, c1y = (vh / 2 - to.y) / to.scale;
+      const w0 = vw / from.scale, w1 = vw / to.scale;
+      const dx = c1x - c0x, dy = c1y - c0y;
+      const d2 = dx * dx + dy * dy, d1 = Math.sqrt(d2), r2 = rho * rho, r4 = r2 * r2;
+      let S, at;
+      if (d1 < 1e-6 * w0) {
+        S = Math.abs(Math.log(w1 / w0)) / rho;
+        at = (u) => [c0x + dx * u, c0y + dy * u, w0 * Math.exp(Math.log(w1 / w0) * u)];
+      } else {
+        const b0 = (w1 * w1 - w0 * w0 + r4 * d2) / (2 * w0 * r2 * d1);
+        const b1 = (w1 * w1 - w0 * w0 - r4 * d2) / (2 * w1 * r2 * d1);
+        const q0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0);
+        const q1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+        S = (q1 - q0) / rho;
+        at = (u) => {
+          const s = u * S, ch = Math.cosh(q0);
+          const k = w0 / (r2 * d1) * (ch * Math.tanh(rho * s + q0) - Math.sinh(q0));
+          return [c0x + k * dx, c0y + k * dy, w0 * ch / Math.cosh(rho * s + q0)];
+        };
+      }
+      const duration = _clamp(240 + 180 * S, 280, 860);
+      return {
+        duration,
+        step: (u) => {
+          if (u >= 1) return { ...to };
+          const [cx, cy, ww] = at(_easeInOutQuad(u));
+          const z = vw / ww;
+          return { x: vw / 2 - cx * z, y: vh / 2 - cy * z, scale: z };
+        }
+      };
+    }
+    function flyToCamera(target, customDuration = null) {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const to = { x: target.x, y: target.y, scale: clampScale(target.scale) };
+      const fl = buildFlight(cam, to, vw, vh);
+      runCamAnim(fl.step, customDuration !== null ? customDuration : fl.duration);
+    }
+    function settleZoomLimits(anchorX = window.innerWidth / 2, anchorY = window.innerHeight / 2) {
+      const target = clampScale(cam.scale);
+      if (Math.abs(target - cam.scale) < 1e-4) return;
+      const from = { ...cam };
+      const L0 = Math.log(from.scale), L1 = Math.log(target);
+      runCamAnim((u) => {
+        const z = Math.exp(L0 + (L1 - L0) * _easeOutCubic(u));
+        return { x: anchorX - (anchorX - from.x) * (z / from.scale), y: anchorY - (anchorY - from.y) * (z / from.scale), scale: z };
+      }, 280);
+    }
+    function scheduleSettleLimits(ax, ay) {
+      if (_settleTimer) clearTimeout(_settleTimer);
+      _settleTimer = setTimeout(() => {
+        _settleTimer = 0;
+        if (cam.scale < CAM_MIN - 1e-4 || cam.scale > CAM_MAX + 1e-4) settleZoomLimits(ax, ay);
+      }, 140);
+    }
     function applyCamera(immediateSave = false) {
       closePinClusterMenu();
-      worldEl.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.scale})`;
-      document.getElementById('zoom-readout').textContent = Math.round(cam.scale * 100) + '%';
+      const dpr = window.devicePixelRatio || 1;
+      const rx = _isZooming || _camAnim ? cam.x : Math.round(cam.x * dpr) / dpr;
+      const ry = _isZooming || _camAnim ? cam.y : Math.round(cam.y * dpr) / dpr;
+      worldEl.style.transform = `translate3d(${rx}px, ${ry}px, 0) scale(${cam.scale})`;
+      const pct = cam.scale * 100;
+      const ro = document.getElementById('zoom-readout');
+      if (ro) ro.textContent = (pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%';
+      if (typeof drawMinimap === 'function') drawMinimap();
       if (typeof syncDraftHoverBox === 'function') syncDraftHoverBox();
+      if (typeof scheduleSmilViewportSync === 'function') scheduleSmilViewportSync();
       if (immediateSave) {
         if (_layoutSaveTimer) { clearTimeout(_layoutSaveTimer); _layoutSaveTimer = 0; }
         saveJson(LAYOUT_KEY, { cam, artboardPos });
@@ -1725,34 +3030,75 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         applyCamera(false);
       });
     }
-    function clampScale(s) { return Math.min(2.6, Math.max(0.18, s)); }
-    function zoomAt(clientX, clientY, factor) {
+    function zoomAt(clientX, clientY, factor, useRubber = false) {
+      stopCamAnim();
       const prev = cam.scale;
-      const next = clampScale(prev * factor);
-      if (Math.abs(next - prev) < 0.001) return;
+      const targetRaw = prev * factor;
+      const next = useRubber ? rubberScale(targetRaw) : clampScale(targetRaw);
+      if (Math.abs(next - prev) < 0.0005) return;
       const wx = (clientX - cam.x) / prev;
       const wy = (clientY - cam.y) / prev;
       cam.scale = next;
       cam.x = clientX - wx * next;
       cam.y = clientY - wy * next;
+      _rawLogZ = Math.log(next);
       markZoomActive();
       scheduleCamera();
+      if (useRubber && (next < CAM_MIN || next > CAM_MAX)) scheduleSettleLimits(clientX, clientY);
     }
     function zoomBy(factor) {
-      zoomAt(window.innerWidth / 2, window.innerHeight / 2, factor);
+      zoomAt(window.innerWidth / 2, window.innerHeight / 2, factor, false);
     }
-    function getVisibleArtboardBoxes() {
+    function zoomToPreset(targetZ, ax = window.innerWidth / 2, ay = window.innerHeight / 2) {
+      const from = { ...cam };
+      const L0 = Math.log(from.scale), L1 = Math.log(clampScale(targetZ));
+      runCamAnim((u) => {
+        const z = Math.exp(L0 + (L1 - L0) * _easeOutCubic(u));
+        return { x: ax - (ax - from.x) * (z / from.scale), y: ay - (ay - from.y) * (z / from.scale), scale: z };
+      }, 200);
+    }
+    function zoomStep(dir) {
+      zoomToPreset(nextZoomStop(cam.scale, dir));
+    }
+    function computeReleaseVelocity(samples, now) {
+      const s = samples.filter(p => now - p[0] <= 100);
+      if (s.length < 2 || now - s[s.length - 1][0] > 40) return [0, 0];
+      const n = s.length;
+      const mt = s.reduce((a, p) => a + p[0], 0) / n;
+      const mx = s.reduce((a, p) => a + p[1], 0) / n;
+      const my = s.reduce((a, p) => a + p[2], 0) / n;
+      let tt = 0, tx = 0, ty = 0;
+      for (const [t, x, y] of s) { tt += (t - mt) ** 2; tx += (t - mt) * (x - mx); ty += (t - mt) * (y - my); }
+      if (!tt) return [0, 0];
+      let vx = tx / tt, vy = ty / tt;
+      const sp = Math.hypot(vx, vy), cap = 4.5;
+      if (sp > cap) { vx = vx / sp * cap; vy = vy / sp * cap; }
+      return [vx, vy];
+    }
+    function startMomentum(vx, vy) {
+      const speed = Math.hypot(vx, vy);
+      if (speed < 0.08 || _reducedMotion()) return;
+      const tau = -1 / Math.log(CAM_RATE);
+      const duration = Math.min(1800, tau * Math.log(speed / 0.01));
+      const startX = cam.x, startY = cam.y, startZ = cam.scale;
+      runCamAnim((_, elapsed) => {
+        const k = tau * (1 - Math.exp(-Math.min(elapsed, duration) / tau));
+        return { x: startX + vx * k, y: startY + vy * k, scale: startZ };
+      }, duration);
+    }
+    function getVisibleArtboardBoxes(capHeight = true) {
       const boxes = [];
       variants.forEach((_, idx) => {
         const el = document.getElementById('artboard-' + idx);
         if (!el || el.classList.contains('hidden-by-filter')) return;
         const p = artboardPos[idx] || { x: 0, y: 0 };
+        const rawH = el.offsetHeight || 600;
         boxes.push({
           idx,
           x: p.x,
           y: p.y,
           w: el.offsetWidth || currentVp,
-          h: Math.min(el.offsetHeight || 600, 900)
+          h: capHeight ? Math.min(rawH, 900) : rawH
         });
       });
       return boxes;
@@ -2003,47 +3349,66 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       });
       renderLineageEdges();
       syncOverlapUI();
+      layoutMinimap();
       if (fitAfter) fitAll();
       else applyCamera(true);
     }
-    function fitAll() {
-      if (!variants.length) return;
+    function fitAll(animate = true) {
+      const boxes = getVisibleArtboardBoxes();
+      if (!boxes.length) return;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      variants.forEach((_, idx) => {
-        const p = artboardPos[idx] || { x: 0, y: 0 };
-        const el = document.getElementById('artboard-' + idx);
-        const w = el ? el.offsetWidth : currentVp;
-        const h = el ? Math.min(el.offsetHeight, 920) : 720;
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x + w);
-        maxY = Math.max(maxY, p.y + h);
+      boxes.forEach(b => {
+        minX = Math.min(minX, b.x);
+        minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.w);
+        maxY = Math.max(maxY, b.y + b.h);
       });
-      const padX = 60, padTop = 92, padBot = 64;
-      const vw = Math.max(200, window.innerWidth - padX * 2);
-      const vh = Math.max(200, window.innerHeight - padTop - padBot);
+      const ins = getSafeInsets();
+      const pad = 36;
+      const aw = Math.max(200, window.innerWidth - ins.left - ins.right);
+      const ah = Math.max(200, window.innerHeight - ins.top - ins.bottom);
       const bw = Math.max(1, maxX - minX);
       const bh = Math.max(1, maxY - minY);
-      const scale = clampScale(Math.min(vw / bw, vh / bh, 1));
-      cam.scale = scale;
-      cam.x = padX + (vw - bw * scale) / 2 - minX * scale;
-      cam.y = padTop - minY * scale + Math.max(0, (vh - bh * scale) / 2);
-      applyCamera();
+      const scale = clampScale(Math.min((aw - pad * 2) / bw, (ah - pad * 2) / bh, 1));
+      const target = {
+        scale,
+        x: ins.left + aw / 2 - (minX + bw / 2) * scale,
+        y: ins.top + ah / 2 - (minY + bh / 2) * scale
+      };
+      if (animate && document.getElementById('artboard-0')) flyToCamera(target);
+      else { stopCamAnim(); cam = target; _rawLogZ = Math.log(scale); applyCamera(true); }
     }
     function focusArtboard(idx, targetYPct = null) {
+      if (idx < 0 || idx >= variants.length) return;
+      selectArtboard(idx);
       const p = artboardPos[idx] || { x: 0, y: 0 };
       const el = document.getElementById('artboard-' + idx);
       const w = el ? el.offsetWidth : currentVp;
       const phone = document.getElementById('phone-' + idx);
       const phoneH = phone ? phone.offsetHeight : 600;
-      const headH = el ? el.offsetHeight - phoneH : 90;
-      cam.scale = Math.max(0.85, Math.min(cam.scale, 1.25));
+      const headH = el ? el.offsetHeight - phoneH : 44;
+      const ins = getSafeInsets();
+      const aw = Math.max(200, window.innerWidth - ins.left - ins.right);
+      const ah = Math.max(200, window.innerHeight - ins.top - ins.bottom);
+      const targetScale = clampScale(targetYPct !== null ? Math.max(0.9, Math.min(cam.scale, 1.3)) : Math.min((aw - 72) / Math.max(1, w), (ah - 64) / Math.max(1, Math.min(phoneH + headH, 860)), 1.0));
       const worldX = p.x + w / 2;
-      const worldY = p.y + (targetYPct !== null ? headH + (phoneH * targetYPct / 100) : Math.min(340, phoneH / 2));
-      const drawerOffset = drawerOpen ? 160 : 0;
-      cam.x = (window.innerWidth - drawerOffset) / 2 - worldX * cam.scale;
-      cam.y = window.innerHeight / 2 - worldY * cam.scale + 24;
-      applyCamera();
+      const worldY = p.y + (targetYPct !== null ? headH + (phoneH * targetYPct / 100) : Math.min(340, (phoneH + headH) / 2));
+      flyToCamera({
+        scale: targetScale,
+        x: ins.left + aw / 2 - worldX * targetScale,
+        y: ins.top + ah / 2 - worldY * targetScale
+      });
+    }
+    function selectArtboard(idx) {
+      const changed = selectedVariantIdx !== idx;
+      selectedVariantIdx = idx;
+      if (changed || !document.querySelector('.artboard.selected')) {
+        document.querySelectorAll('.artboard').forEach((el, i) => el.classList.toggle('selected', i === idx));
+        document.querySelectorAll('.nav-item').forEach(btn => btn.classList.toggle('active', Number(btn.dataset.idx) === idx));
+        if (typeof syncMinimapSelection === 'function') syncMinimapSelection();
+        else if (typeof drawMinimap === 'function') drawMinimap();
+      }
+      if (changed) syncArtboardSmil();
     }
 
     /* ---------- Tool / Viewport / Dark Mode ---------- */
@@ -2059,13 +3424,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         requestAnimationFrame(() => {
           if (autoAvoidOverlap && hasArtboardOverlap()) autoArrange(true);
           else syncOverlapUI();
+          scheduleLayoutMinimap();
           renderPins();
         });
       }
     }
     function applyDark(dark) {
       document.body.classList.toggle('dark', Boolean(dark));
-      document.getElementById('dark-btn').textContent = dark ? '浅色' : '深色';
+      const db = document.getElementById('dark-btn');
+      if (db) db.textContent = dark ? '切换浅色模式' : '切换深色模式';
     }
     function toggleDark() {
       const next = !document.body.classList.contains('dark');
@@ -2073,32 +3440,562 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const prefs = loadJson(PREFS_KEY, {});
       saveJson(PREFS_KEY, { ...prefs, dark: next });
     }
+    function showModeHint(text, ms = 2600) {
+      const hp = document.getElementById('hint-pill');
+      if (!hp || !text) return;
+      hp.textContent = text;
+      hp.classList.add('show');
+      if (_hintTimer) clearTimeout(_hintTimer);
+      _hintTimer = setTimeout(() => hp.classList.remove('show'), ms);
+    }
+    let filterDecision = '';
+    let filterGroup = '';
+    let openMoreAccordion = '';
+    const DECISION_FILTER_OPTIONS = [
+      { value: '', label: '全部状态' },
+      { value: 'hide_reject', label: '隐藏已弃用' },
+      { value: 'adopt', label: '已采纳' },
+      { value: 'keep', label: '保留' },
+      { value: 'reject', label: '已弃用' },
+      { value: 'undecided', label: '未决定' }
+    ];
+    const MORE_CHECK_SVG = '<svg class="ab-parent-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-6.6"/></svg>';
+    function positionMoreFilterList(trig, list) {
+      if (!trig || !list) return;
+      const r = trig.getBoundingClientRect();
+      const gap = 4;
+      const pad = 8;
+      const maxH = 240;
+      const availBelow = window.innerHeight - r.bottom - gap - pad;
+      const availAbove = r.top - gap - pad;
+      const openUp = availBelow < 140 && availAbove > availBelow;
+      const limitH = Math.max(96, Math.min(maxH, openUp ? availAbove : availBelow));
+      list.style.width = Math.round(r.width) + 'px';
+      list.style.left = Math.round(Math.max(pad, Math.min(r.left, window.innerWidth - r.width - pad))) + 'px';
+      list.style.maxHeight = Math.round(limitH) + 'px';
+      if (openUp) {
+        list.style.top = 'auto';
+        list.style.bottom = Math.round(window.innerHeight - r.top + gap) + 'px';
+      } else {
+        list.style.bottom = 'auto';
+        list.style.top = Math.round(r.bottom + gap) + 'px';
+      }
+    }
+    function syncMoreAccordionUI() {
+      const decTrig = document.getElementById('filter-decision-trigger');
+      const decList = document.getElementById('filter-decision-list');
+      const grpTrig = document.getElementById('filter-group-trigger');
+      const grpList = document.getElementById('filter-group-list');
+      const decOpen = openMoreAccordion === 'decision';
+      const grpOpen = openMoreAccordion === 'group';
+      if (decTrig) {
+        decTrig.classList.toggle('expanded', decOpen);
+        decTrig.setAttribute('aria-expanded', decOpen ? 'true' : 'false');
+      }
+      if (decList) {
+        decList.classList.toggle('open', decOpen);
+        if (decOpen) positionMoreFilterList(decTrig, decList);
+      }
+      if (grpTrig) {
+        grpTrig.classList.toggle('expanded', grpOpen);
+        grpTrig.setAttribute('aria-expanded', grpOpen ? 'true' : 'false');
+      }
+      if (grpList) {
+        grpList.classList.toggle('open', grpOpen);
+        if (grpOpen) positionMoreFilterList(grpTrig, grpList);
+      }
+    }
+    document.getElementById('more-menu')?.addEventListener('scroll', () => {
+      if (openMoreAccordion) {
+        openMoreAccordion = '';
+        syncMoreAccordionUI();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (openMoreAccordion) syncMoreAccordionUI();
+    });
+    function toggleMoreAccordion(which, ev) {
+      if (ev) ev.stopPropagation();
+      openMoreAccordion = openMoreAccordion === which ? '' : which;
+      syncMoreAccordionUI();
+    }
+    function renderDecisionFilterUI() {
+      const lbl = document.getElementById('filter-decision-label');
+      const list = document.getElementById('filter-decision-list');
+      const cur = DECISION_FILTER_OPTIONS.find(o => o.value === filterDecision) || DECISION_FILTER_OPTIONS[0];
+      if (lbl) lbl.textContent = cur.label;
+      if (list) {
+        list.innerHTML = DECISION_FILTER_OPTIONS.map(o => {
+          const active = o.value === filterDecision;
+          return `<button type="button" class="ab-parent-opt${active ? ' active' : ''}" role="option" aria-selected="${active ? 'true' : 'false'}" onclick="selectDecisionFilter('${o.value}', event)"><span class="ab-parent-opt-text"><span class="ab-parent-opt-title">${escapeHtml(o.label)}</span></span>${active ? MORE_CHECK_SVG : ''}</button>`;
+        }).join('');
+      }
+    }
+    function selectDecisionFilter(val, ev) {
+      if (ev) ev.stopPropagation();
+      filterDecision = val || '';
+      renderDecisionFilterUI();
+      openMoreAccordion = '';
+      syncMoreAccordionUI();
+      applyFilters();
+    }
+    function selectGroupFilter(groupIdx, ev) {
+      if (ev) ev.stopPropagation();
+      const groups = Array.from(new Set(variants.map(v => v.group || '').filter(Boolean))).sort();
+      filterGroup = groupIdx >= 0 ? (groups[groupIdx] || '') : '';
+      syncGroupFilterOptions();
+      openMoreAccordion = '';
+      syncMoreAccordionUI();
+      applyFilters();
+    }
+    function toggleMoreMenu(ev) {
+      if (ev) ev.stopPropagation();
+      const mm = document.getElementById('more-menu');
+      const btn = document.getElementById('more-btn');
+      if (!mm) return;
+      const willOpen = !mm.classList.contains('open');
+      if (willOpen && typeof closeAbMenu === 'function') closeAbMenu();
+      if (!willOpen) {
+        openMoreAccordion = '';
+        syncMoreAccordionUI();
+      } else {
+        renderDecisionFilterUI();
+      }
+      mm.classList.toggle('open', willOpen);
+      if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+    function closeMoreMenu() {
+      const mm = document.getElementById('more-menu');
+      const btn = document.getElementById('more-btn');
+      if (mm) mm.classList.remove('open');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (openMoreAccordion) {
+        openMoreAccordion = '';
+        syncMoreAccordionUI();
+      }
+    }
+    function canTriggerNavPeek() {
+      if (navOpen) return false;
+      if (Date.now() < _navPeekCooldownUntil) return false;
+      if (dragState || boxDrag || spaceDown || focusIdx >= 0 || _isZooming) return false;
+      if (document.body.classList.contains('is-zooming')) return false;
+      return true;
+    }
+    function setNavPeek(next) {
+      const show = Boolean(next) && !navOpen;
+      if (navPeek === show) return;
+      navPeek = show;
+      applyNavPanelUI(false);
+    }
+    function clearNavPeek(closeNow = false) {
+      if (_navPeekOpenTimer) { clearTimeout(_navPeekOpenTimer); _navPeekOpenTimer = 0; }
+      if (_navPeekCloseTimer) { clearTimeout(_navPeekCloseTimer); _navPeekCloseTimer = 0; }
+      if (closeNow && navPeek) setNavPeek(false);
+    }
+    function scheduleNavPeekOpen() {
+      if (_navPeekCloseTimer) { clearTimeout(_navPeekCloseTimer); _navPeekCloseTimer = 0; }
+      if (navOpen || navPeek || _navPeekOpenTimer || !canTriggerNavPeek()) return;
+      _navPeekOpenTimer = setTimeout(() => {
+        _navPeekOpenTimer = 0;
+        if (canTriggerNavPeek()) setNavPeek(true);
+      }, 160);
+    }
+    function scheduleNavPeekClose() {
+      if (_navPeekOpenTimer) { clearTimeout(_navPeekOpenTimer); _navPeekOpenTimer = 0; }
+      if (!navPeek || _navPeekCloseTimer) return;
+      _navPeekCloseTimer = setTimeout(() => {
+        _navPeekCloseTimer = 0;
+        if (!navOpen && navPeek) setNavPeek(false);
+      }, 260);
+    }
+    function applyNavPanelUI(savePref = false) {
+      const panel = document.getElementById('nav-panel');
+      const btn = document.getElementById('nav-toggle-btn');
+      const edge = document.getElementById('nav-edge-zone');
+      const pinBtn = document.getElementById('nav-pin-btn');
+      if (navOpen && navPeek) navPeek = false;
+      const showing = navOpen || navPeek;
+      if (panel) {
+        panel.classList.toggle('open', navOpen);
+        panel.classList.toggle('peek', !navOpen && navPeek);
+      }
+      if (edge) edge.classList.toggle('peeking', !navOpen && navPeek);
+      if (btn) btn.classList.toggle('active', navOpen);
+      if (pinBtn) {
+        const isPeek = !navOpen && navPeek;
+        pinBtn.textContent = isPeek ? '固定' : '收起';
+        pinBtn.title = isPeek ? '固定大纲在左侧' : '收起大纲';
+      }
+      document.body.classList.toggle('has-nav-panel', navOpen);
+      if (savePref) {
+        const prefs = loadJson(PREFS_KEY, {});
+        saveJson(PREFS_KEY, { ...prefs, navOpen });
+      }
+      if (showing) renderNavPanel();
+    }
+    function toggleNavPanel(force) {
+      clearNavPeek(true);
+      navOpen = typeof force === 'boolean' ? force : !navOpen;
+      if (!navOpen) _navPeekCooldownUntil = Date.now() + 400;
+      applyNavPanelUI(true);
+    }
+    function onNavPinBtnClick() {
+      if (!navOpen && navPeek) {
+        toggleNavPanel(true);
+        return;
+      }
+      toggleNavPanel(false);
+    }
+    function bindNavEdgePeek() {
+      const edge = document.getElementById('nav-edge-zone');
+      const panel = document.getElementById('nav-panel');
+      if (!edge || !panel) return;
+      const fineHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      edge.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleNavPanel(true);
+      });
+      if (!fineHover) return;
+      edge.addEventListener('pointerenter', (e) => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        scheduleNavPeekOpen();
+      });
+      edge.addEventListener('pointerleave', (e) => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        scheduleNavPeekClose();
+      });
+      panel.addEventListener('pointerenter', (e) => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        if (_navPeekCloseTimer) { clearTimeout(_navPeekCloseTimer); _navPeekCloseTimer = 0; }
+      });
+      panel.addEventListener('pointerleave', (e) => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        if (navPeek) scheduleNavPeekClose();
+      });
+    }
+    function syncMinimapFitBtn() {
+      const btn = document.getElementById('minimap-fit-btn');
+      if (!btn) return;
+      const tip = minimapAutoFit
+        ? '当前：自适应比例（点此固定 172×106）'
+        : '当前：固定 172×106（点此自适应比例）';
+      btn.classList.toggle('active', minimapAutoFit);
+      btn.setAttribute('aria-pressed', minimapAutoFit ? 'true' : 'false');
+      btn.removeAttribute('title');
+      btn.setAttribute('data-tip', tip);
+      btn.setAttribute('aria-label', tip);
+    }
+    function toggleMinimapAutoFit(e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      minimapAutoFit = !minimapAutoFit;
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, minimapAutoFit });
+      syncMinimapFitBtn();
+      layoutMinimap();
+      const tipEl = document.getElementById('wx-tip');
+      if (tipEl && tipEl.classList.contains('show')) {
+        tipEl.textContent = minimapAutoFit
+          ? '当前：自适应比例（点此固定 172×106）'
+          : '当前：固定 172×106（点此自适应比例）';
+      }
+    }
+    function applyMinimapUI(savePref = false) {
+      const mm = document.getElementById('minimap');
+      const btn = document.getElementById('minimap-btn');
+      if (mm) mm.classList.toggle('collapsed', !minimapOpen);
+      if (btn) btn.classList.toggle('active', minimapOpen);
+      syncMinimapFitBtn();
+      if (savePref) {
+        const prefs = loadJson(PREFS_KEY, {});
+        saveJson(PREFS_KEY, { ...prefs, minimapOpen });
+      }
+      if (minimapOpen) layoutMinimap();
+    }
+    function toggleMinimap(force) {
+      minimapOpen = typeof force === 'boolean' ? force : !minimapOpen;
+      applyMinimapUI(true);
+    }
+    function renderNavPanel() {
+      const list = document.getElementById('nav-list');
+      const title = document.getElementById('nav-count-title');
+      if (!list) return;
+      if (title) title.textContent = `画板大纲 (${variants.length})`;
+      if (!variants.length) {
+        list.innerHTML = '<div style="padding:14px 8px;color:var(--muted);font-size:11.5px;text-align:center;">暂无画板</div>';
+        return;
+      }
+      const patchByParent = {};
+      const topList = [];
+      variants.forEach((v, idx) => {
+        if (isPatchVariant(v) && findVariantIdxByKey(v.patch.parentKey) >= 0) {
+          const pk = v.patch.parentKey;
+          if (!patchByParent[pk]) patchByParent[pk] = [];
+          patchByParent[pk].push(idx);
+        } else {
+          topList.push(idx);
+        }
+      });
+      const makeItem = (idx) => {
+        const v = variants[idx];
+        const m = getMeta(v.key);
+        const dec = m.decision || '';
+        const isPatch = isPatchVariant(v);
+        const el = document.getElementById('artboard-' + idx);
+        const isHidden = el ? el.classList.contains('hidden-by-filter') : false;
+        const errCount = (v.report && v.report.error_count) || 0;
+        const vComments = comments.filter(c => c.status !== 'resolved' && resolveCommentVariantIdx(c) === idx);
+        const qCount = vComments.filter(isCommentQueued).length;
+        const pCount = vComments.length;
+        const dotCls = isPatch && !dec ? 'patch' : dec;
+        let pills = '';
+        if (isPatch) pills += '<span class="nav-pill patch">局部</span>';
+        if (errCount > 0) pills += `<span class="nav-pill err">${errCount}</span>`;
+        if (qCount > 0) pills += `<span class="nav-pill queued" title="${qCount} 条待发批注">${qCount}</span>`;
+        else if (pCount > 0) pills += `<span class="nav-pill pin" title="${pCount} 条处理中批注">${pCount}</span>`;
+        const activeCls = idx === selectedVariantIdx ? ' active' : '';
+        const isCmp = compareKeys.includes(v.key);
+        return `<div class="nav-row">`
+          + `<button type="button" class="nav-item${isPatch ? ' is-patch' : ''}${isHidden ? ' is-hidden' : ''}${activeCls}" data-idx="${idx}" onclick="focusArtboard(${idx})" title="${escapeHtml(v.label)}">`
+          + `<span class="nav-dot ${dotCls}"></span>`
+          + `<span class="nav-name">${escapeHtml(v.label)}</span>`
+          + (pills ? `<span class="nav-meta">${pills}</span>` : '')
+          + `</button>`
+          + `<button type="button" class="nav-cmp-btn${isCmp ? ' checked' : ''}" onclick="toggleCompareKey(${idx}, event)" title="${isCmp ? '移出同步对比' : '加入同步对比'}" aria-label="${isCmp ? '移出同步对比' : '加入同步对比'}" aria-pressed="${isCmp ? 'true' : 'false'}">比</button>`
+          + `</div>`;
+      };
+      const html = [];
+      topList.forEach(idx => {
+        html.push(makeItem(idx));
+        const kids = patchByParent[variants[idx].key] || [];
+        kids.forEach(kIdx => html.push(makeItem(kIdx)));
+      });
+      list.innerHTML = html.join('');
+    }
+    let _mmState = null;
+    let _mmLayoutTimer = null;
+    let _mmLayoutLastAt = 0;
+    let _mmLayoutPending = false;
+    let _abResizeObserver = null;
+    const _abLastSizes = new WeakMap();
+    function scheduleLayoutMinimap(delay = 150) {
+      if (!minimapOpen) return;
+      const now = performance.now();
+      const wait = Math.max(0, delay - (now - _mmLayoutLastAt));
+      if (wait === 0 && !_mmLayoutTimer) {
+        _mmLayoutLastAt = now;
+        _mmLayoutPending = false;
+        requestAnimationFrame(() => layoutMinimap());
+        return;
+      }
+      _mmLayoutPending = true;
+      if (_mmLayoutTimer) return;
+      _mmLayoutTimer = setTimeout(() => {
+        _mmLayoutTimer = null;
+        if (!_mmLayoutPending) return;
+        _mmLayoutPending = false;
+        _mmLayoutLastAt = performance.now();
+        layoutMinimap();
+      }, wait || delay);
+    }
+    function syncArtboardResizeObserver() {
+      if (!window.ResizeObserver) return;
+      if (!_abResizeObserver) {
+        _abResizeObserver = new ResizeObserver((entries) => {
+          let changed = false;
+          for (const entry of entries) {
+            const el = entry.target;
+            const sig = Math.round(el.offsetWidth) + 'x' + Math.round(el.offsetHeight);
+            if (_abLastSizes.get(el) !== sig) {
+              _abLastSizes.set(el, sig);
+              changed = true;
+            }
+          }
+          if (changed) scheduleLayoutMinimap(150);
+        });
+      } else {
+        _abResizeObserver.disconnect();
+      }
+      document.querySelectorAll('.artboard').forEach(el => {
+        _abLastSizes.set(el, Math.round(el.offsetWidth) + 'x' + Math.round(el.offsetHeight));
+        _abResizeObserver.observe(el);
+      });
+    }
+    function layoutMinimap() {
+      const mm = document.getElementById('minimap');
+      if (!mm || !minimapOpen) return;
+      _mmLayoutPending = false;
+      _mmLayoutLastAt = performance.now();
+      if (_mmLayoutTimer) { clearTimeout(_mmLayoutTimer); _mmLayoutTimer = null; }
+      const boxes = getVisibleArtboardBoxes(false);
+      const svg = document.getElementById('minimap-svg');
+      if (!svg) return;
+      if (!boxes.length) { svg.innerHTML = ''; _mmState = null; return; }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      boxes.forEach(b => {
+        minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
+      });
+      const padFrac = 0.06;
+      const bw = Math.max(100, maxX - minX), bh = Math.max(100, maxY - minY);
+      const pb = { x: minX - bw * padFrac, y: minY - bh * padFrac, width: bw * (1 + 2 * padFrac), height: bh * (1 + 2 * padFrac) };
+      let boxW = 172, boxH = 106;
+      if (minimapAutoFit) {
+        // Match minimap aspect ratio to content so tall layouts don't leave empty sides.
+        const ratio = pb.width / pb.height;
+        const minW = 96, maxW = 192, minH = 92, maxH = 176;
+        boxW = Math.round(Math.sqrt(172 * 106 * ratio));
+        boxH = Math.round(boxW / ratio);
+        if (boxW < minW) { boxW = minW; boxH = Math.round(boxW / ratio); }
+        if (boxW > maxW) { boxW = maxW; boxH = Math.round(boxW / ratio); }
+        if (boxH < minH) { boxH = minH; boxW = Math.round(boxH * ratio); }
+        if (boxH > maxH) { boxH = maxH; boxW = Math.round(boxH * ratio); }
+        boxW = _clamp(boxW, minW, maxW);
+        boxH = _clamp(boxH, minH, maxH);
+      }
+      const w = boxW - 2, h = boxH - 2; // exclude 1px border (border-box)
+      if (mm.style.width !== boxW + 'px') mm.style.width = boxW + 'px';
+      if (mm.style.height !== boxH + 'px') mm.style.height = boxH + 'px';
+      const k = Math.min(w / pb.width, h / pb.height);
+      const map = { x: pb.x - (w / k - pb.width) / 2, y: pb.y - (h / k - pb.height) / 2, w, h, k };
+      const rects = boxes.map(b => {
+        const v = variants[b.idx];
+        const dec = v ? (getMeta(v.key).decision || '') : '';
+        const cls = ['minimap-item'];
+        if (v && isPatchVariant(v)) cls.push('is-patch');
+        if (b.idx === selectedVariantIdx) cls.push('is-selected');
+        if (dec) cls.push(dec);
+        const rx = ((b.x - map.x) * k).toFixed(1), ry = ((b.y - map.y) * k).toFixed(1);
+        const rw = Math.max(3, b.w * k).toFixed(1), rh = Math.max(3, b.h * k).toFixed(1);
+        return `<rect class="${cls.join(' ')}" data-idx="${b.idx}" x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="2" />`;
+      }).join('');
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.setAttribute('width', String(w));
+      svg.setAttribute('height', String(h));
+      svg.innerHTML = `${rects}<rect class="minimap-view" id="minimap-view" x="3" y="3" width="12" height="12" rx="7" />`;
+      _mmState = map;
+      syncMinimapSelection();
+      drawMinimap();
+    }
+    function syncMinimapSelection() {
+      const svg = document.getElementById('minimap-svg');
+      if (!svg) return;
+      let activeRect = null;
+      svg.querySelectorAll('.minimap-item').forEach(el => {
+        const hit = Number(el.dataset.idx) === selectedVariantIdx;
+        el.classList.toggle('is-selected', hit);
+        if (hit) activeRect = el;
+      });
+      const view = document.getElementById('minimap-view');
+      // Raise selected rect above siblings (below viewport frame) so its outline is never clipped.
+      if (activeRect && view && activeRect.nextElementSibling !== view) {
+        svg.insertBefore(activeRect, view);
+      }
+    }
+    function drawMinimap() {
+      if (!_mmState || !minimapOpen) return;
+      const view = document.getElementById('minimap-view');
+      if (!view) return;
+      const { x, y, w, h, k } = _mmState;
+      const vx = -cam.x / cam.scale, vy = -cam.y / cam.scale;
+      const vw = window.innerWidth / cam.scale, vh = window.innerHeight / cam.scale;
+      const inset = 3, minSize = 12;
+      let x0 = _clamp((vx - x) * k, inset, w - inset - minSize);
+      let y0 = _clamp((vy - y) * k, inset, h - inset - minSize);
+      let x1 = _clamp((vx + vw - x) * k, x0 + minSize, w - inset);
+      let y1 = _clamp((vy + vh - y) * k, y0 + minSize, h - inset);
+      view.setAttribute('x', x0.toFixed(1));
+      view.setAttribute('y', y0.toFixed(1));
+      view.setAttribute('width', (x1 - x0).toFixed(1));
+      view.setAttribute('height', (y1 - y0).toFixed(1));
+    }
+    function bindMinimapEvents() {
+      const mm = document.getElementById('minimap');
+      if (!mm || mm.dataset.bound === '1') return;
+      mm.dataset.bound = '1';
+      let dragging = null;
+      const toWorld = (e) => {
+        const r = mm.getBoundingClientRect();
+        return [(e.clientX - r.left - mm.clientLeft) / _mmState.k + _mmState.x, (e.clientY - r.top - mm.clientTop) / _mmState.k + _mmState.y];
+      };
+      const hitMinimapIdx = (p) => {
+        if (!_mmState) return -1;
+        const boxes = getVisibleArtboardBoxes(false);
+        const pad = 2 / _mmState.k;
+        for (let i = boxes.length - 1; i >= 0; i--) {
+          const b = boxes[i];
+          if (p[0] >= b.x - pad && p[0] <= b.x + b.w + pad && p[1] >= b.y - pad && p[1] <= b.y + b.h + pad) {
+            return b.idx;
+          }
+        }
+        return -1;
+      };
+      mm.addEventListener('pointerdown', (e) => {
+        if (!_mmState) return;
+        if (e.target && e.target.closest && e.target.closest('#minimap-fit-btn')) { e.stopPropagation(); return; }
+        e.preventDefault(); e.stopPropagation();
+        stopCamAnim();
+        try { mm.setPointerCapture(e.pointerId); } catch {}
+        const p = toWorld(e);
+        const hitIdx = hitMinimapIdx(p);
+        const vx = -cam.x / cam.scale, vy = -cam.y / cam.scale;
+        const vw = window.innerWidth / cam.scale, vh = window.innerHeight / cam.scale;
+        const inside = p[0] >= vx && p[0] <= vx + vw && p[1] >= vy && p[1] <= vy + vh;
+        if (hitIdx < 0 && !inside) {
+          flyToCamera({ x: window.innerWidth / 2 - p[0] * cam.scale, y: window.innerHeight / 2 - p[1] * cam.scale, scale: cam.scale }, 220);
+        }
+        dragging = { p, sx: e.clientX, sy: e.clientY, hitIdx, moved: false, id: e.pointerId };
+      });
+      mm.addEventListener('pointermove', (e) => {
+        if (!dragging || !_mmState || e.pointerId !== dragging.id) return;
+        if (!dragging.moved && Math.hypot(e.clientX - dragging.sx, e.clientY - dragging.sy) >= 4) {
+          dragging.moved = true;
+        }
+        stopCamAnim();
+        const p = toWorld(e);
+        cam.x -= (p[0] - dragging.p[0]) * cam.scale;
+        cam.y -= (p[1] - dragging.p[1]) * cam.scale;
+        dragging.p = p;
+        scheduleCamera();
+      });
+      const up = (e) => {
+        if (!dragging || e.pointerId !== dragging.id) return;
+        const d = dragging;
+        dragging = null;
+        if (e.type === 'pointerup' && !d.moved && d.hitIdx >= 0) {
+          focusArtboard(d.hitIdx);
+        }
+      };
+      mm.addEventListener('pointerup', up);
+      mm.addEventListener('pointercancel', up);
+    }
     function setTool(mode) {
       const prevMode = toolMode;
       const wasReady = viewportEl.dataset.toolReady === '1';
       if (wasReady && mode === prevMode) return;
       viewportEl.dataset.toolReady = '1';
       toolMode = mode;
-      document.querySelectorAll('.seg button[data-tool]').forEach(b => {
+      document.querySelectorAll('.tool-dock button[data-tool], .seg button[data-tool]').forEach(b => {
         b.classList.toggle('active', b.dataset.tool === mode);
       });
       viewportEl.classList.remove('mode-browse', 'mode-edit', 'mode-sort', 'mode-comment');
       viewportEl.classList.add('mode-' + mode);
       document.body.classList.toggle('pins-show-num', mode === 'comment');
       const hints = {
-        browse: '拖曳空白处平移 · 滚轮缩放 · 拖画板标题栏摆位 · 按 C 钉批注',
-        edit: '编辑模式：双击文字改字 · 拖本地图片到 img/SVG image 上换图预览（Esc 退出）',
-        sort: '排序模式：拖拽或点上/下移动顶层 <section> 模块，不破坏 SVG 内部 ID 链',
+        browse: '浏览：拖空白平移 · 滚轮/双指平移 · 捏合缩放 · Shift+1 适应',
+        edit: '编辑模式：双击文字改字 · 拖本地图片替换预览（Esc 退出）',
+        sort: '排序模式：拖拽或点上/下移动顶层模块，不破坏 SVG 内部 ID 链',
         comment: SERVER_CFG.enabled
-          ? '批注模式：点击下钉 · 拖曳框选区域 · Tab 切换叠压图层 · Space+拖平移'
-          : '批注模式：点击下钉 · 拖曳框选区域 · Tab 切换叠压图层 · Enter 保存'
+          ? '批注模式：点击下钉 · 拖拽框选区域 · Tab 切换叠压图层'
+          : '批注模式：点击下钉 · 拖拽框选区域 · Enter 保存'
       };
-      document.getElementById('hint-pill').textContent = hints[mode] || '';
+      if (wasReady) showModeHint(hints[mode] || '');
       if (mode !== 'comment') {
         closeCommentPopover();
         if (typeof hideCommentHover === 'function') hideCommentHover();
       }
       if (mode !== 'edit') closeTextPopover();
+      if (typeof stopHScrollMomentum === 'function') stopHScrollMomentum();
       if (wasReady && (prevMode === 'sort' || mode === 'sort')) {
         variants.forEach((_, idx) => mountVariant(idx));
       } else if (mode === 'edit') {
@@ -2118,6 +4015,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         if (td) td.classList.remove('open');
       }
       document.getElementById('comment-drawer').classList.toggle('open', drawerOpen);
+      document.body.classList.toggle('has-right-drawer', drawerOpen || trashDrawerOpen);
       renderComments();
     }
     async function toggleTrashDrawer(force) {
@@ -2129,29 +4027,250 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       const td = document.getElementById('trash-drawer');
       if (td) td.classList.toggle('open', trashDrawerOpen);
+      document.body.classList.toggle('has-right-drawer', drawerOpen || trashDrawerOpen);
       if (trashDrawerOpen && SERVER_CFG.enabled) await fetchTrashItems();
       renderTrashDrawer();
     }
 
-    /* ---------- SMIL Timeline ---------- */
+    /* ---------- SMIL Timeline, Compare Sync & Power Management ---------- */
     function getAllSvgs() { return Array.from(document.querySelectorAll('.stage-host svg')); }
+    function isArtboardHidden(idx) {
+      const el = document.getElementById('artboard-' + idx);
+      return !el || el.classList.contains('hidden-by-filter');
+    }
+    function isStageInViewport(idx) {
+      const el = document.getElementById('artboard-' + idx);
+      if (!el || el.classList.contains('hidden-by-filter')) return false;
+      const p = artboardPos[idx] || { x: 0, y: 0 };
+      const w = el.offsetWidth || currentVp;
+      const h = el.offsetHeight || 600;
+      const margin = 80;
+      const sx1 = cam.x + p.x * cam.scale;
+      const sy1 = cam.y + p.y * cam.scale;
+      const sx2 = sx1 + w * cam.scale;
+      const sy2 = sy1 + h * cam.scale;
+      const inView = sx2 >= -margin && sx1 <= window.innerWidth + margin && sy2 >= -margin && sy1 <= window.innerHeight + margin;
+      el.dataset.inView = inView ? '1' : '0';
+      return inView;
+    }
+    function pruneCompareKeys() {
+      const valid = new Set(variants.map(v => v.key));
+      compareKeys = compareKeys.filter(k => valid.has(k));
+    }
+    function getCompareIndices() {
+      pruneCompareKeys();
+      const picked = compareKeys
+        .map(k => findVariantIdxByKey(k))
+        .filter(i => i >= 0 && !isArtboardHidden(i));
+      if (picked.length >= 2) return picked;
+      return variants.map((_, i) => i).filter(i => !isArtboardHidden(i) && isStageInViewport(i));
+    }
+    function getScrubTargetSvgs() {
+      if (!compareSync) return getAllSvgs();
+      const svgs = [];
+      getCompareIndices().forEach(idx => {
+        const st = document.getElementById('stage-' + idx);
+        if (st) st.querySelectorAll('svg').forEach(s => svgs.push(s));
+      });
+      return svgs;
+    }
+    function persistComparePrefs() {
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, compareSync, compareKeys });
+    }
+    function syncCompareUI(rebuildNav = true) {
+      pruneCompareKeys();
+      const activeSet = compareSync ? new Set(getCompareIndices()) : new Set();
+      variants.forEach((v, idx) => {
+        const el = document.getElementById('artboard-' + idx);
+        if (el) el.classList.toggle('is-comparing', activeSet.has(idx));
+      });
+      const pill = document.getElementById('compare-pill');
+      const pillLabel = document.getElementById('compare-pill-label');
+      if (pill) {
+        pill.hidden = !compareSync;
+        if (pillLabel && compareSync) {
+          const pickedCount = compareKeys.filter(k => findVariantIdxByKey(k) >= 0).length;
+          pillLabel.textContent = pickedCount >= 2 ? `对比 ${pickedCount} 张` : `视口对比 ${activeSet.size}`;
+        }
+      }
+      const modeBtn = document.getElementById('compare-mode-btn');
+      if (modeBtn) modeBtn.textContent = compareSync ? '同步对比: 开 (M)' : '同步对比: 关 (M)';
+      const navBtn = document.getElementById('nav-cmp-toggle');
+      if (navBtn) navBtn.classList.toggle('active', compareSync);
+      if (rebuildNav && typeof renderNavPanel === 'function') renderNavPanel();
+    }
+    function toggleCompareSync(force) {
+      const next = typeof force === 'boolean' ? force : !compareSync;
+      if (next === compareSync) { syncCompareUI(); return; }
+      compareSync = next;
+      persistComparePrefs();
+      syncCompareUI();
+      if (compareSync) {
+        alignCompareClock(0, true);
+        const n = getCompareIndices().length;
+        showToast(n >= 2 ? `已开启同步对比（${n} 张）：时间轴与点击交互同步` : '已开启同步对比（请至少保留 2 张可见画板）');
+      } else {
+        syncArtboardSmil(true);
+        showToast('已关闭同步对比');
+      }
+    }
+    function toggleCompareKey(idx, e) {
+      if (e) e.stopPropagation();
+      const v = variants[idx];
+      if (!v) return;
+      const pos = compareKeys.indexOf(v.key);
+      if (pos >= 0) {
+        compareKeys.splice(pos, 1);
+      } else {
+        compareKeys.push(v.key);
+        if (compareKeys.length >= 2 && !compareSync) compareSync = true;
+      }
+      persistComparePrefs();
+      syncCompareUI();
+      renderArtboardBar(idx);
+      if (compareSync) {
+        alignCompareClock(0, true);
+        showToast(pos >= 0 ? `已移出对比：${v.label}` : `已加入对比：${v.label}（共 ${compareKeys.length} 张）`);
+      } else {
+        showToast(pos >= 0 ? `已取消勾选：${v.label}` : `已勾选「${v.label}」，再选 1 张自动开启同步对比`);
+        syncArtboardSmil(true);
+      }
+    }
+    function alignCompareClock(sec = 0, play = true) {
+      const targets = getCompareIndices();
+      targets.forEach(idx => {
+        const st = document.getElementById('stage-' + idx);
+        if (!st) return;
+        st.querySelectorAll('svg').forEach(svg => {
+          if (typeof svg.setCurrentTime === 'function') {
+            try { svg.setCurrentTime(sec); } catch (err) {}
+          }
+        });
+      });
+      const tr = document.getElementById('time-range');
+      const tro = document.getElementById('time-readout');
+      if (tr) tr.value = sec;
+      if (tro) tro.textContent = Number(sec).toFixed(1) + 's / ' + MAX_DUR.toFixed(1) + 's';
+      isPlaying = play;
+      const pb = document.getElementById('play-btn');
+      if (pb) pb.textContent = isPlaying ? '暂停' : '继续';
+      syncArtboardSmil(true);
+    }
+    function replayCompare() {
+      const targets = getCompareIndices();
+      if (!targets.length) { showToast('当前没有可对比的可见画板'); return; }
+      targets.forEach(idx => mountVariant(idx));
+      alignCompareClock(0, true);
+      showToast(`已重置并同步重播 ${targets.length} 张画板`);
+    }
+    function fitCompareView() {
+      const targets = getCompareIndices();
+      if (!targets.length) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      targets.forEach(idx => {
+        const el = document.getElementById('artboard-' + idx);
+        const p = artboardPos[idx] || { x: 0, y: 0 };
+        const w = (el && el.offsetWidth) || currentVp;
+        const h = (el && el.offsetHeight) || 600;
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x + w);
+        maxY = Math.max(maxY, p.y + h);
+      });
+      const ins = getSafeInsets();
+      const pad = 32;
+      const aw = Math.max(200, window.innerWidth - ins.left - ins.right);
+      const ah = Math.max(200, window.innerHeight - ins.top - ins.bottom);
+      const bw = Math.max(1, maxX - minX);
+      const bh = Math.max(1, maxY - minY);
+      const scale = clampScale(Math.min((aw - pad * 2) / bw, (ah - pad * 2) / bh, 1));
+      flyToCamera({
+        scale,
+        x: ins.left + aw / 2 - (minX + bw / 2) * scale,
+        y: ins.top + ah / 2 - (minY + bh / 2) * scale
+      });
+    }
+    function spawnMirrorRipple(x, y) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const dot = document.createElement('div');
+      dot.className = 'mirror-ripple';
+      dot.style.left = x + 'px';
+      dot.style.top = y + 'px';
+      document.body.appendChild(dot);
+      setTimeout(() => dot.remove(), 500);
+    }
+    function scheduleSmilViewportSync() {
+      if (_smilCullTimer) clearTimeout(_smilCullTimer);
+      _smilCullTimer = setTimeout(() => {
+        _smilCullTimer = 0;
+        if (compareSync) syncCompareUI(false);
+        syncArtboardSmil();
+      }, 120);
+    }
+    function shouldPlayStage(idx) {
+      if (!isPlaying || _isZooming || document.hidden) return false;
+      const overlay = document.getElementById('focus-overlay');
+      const focusOpen = overlay && overlay.classList.contains('open');
+      if (focusOpen) return idx === 'focus';
+      if (idx === 'focus') return false;
+      if (!isStageInViewport(idx)) return false;
+      if (compareSync) return getCompareIndices().includes(idx);
+      return smilPlayAll || idx === selectedVariantIdx || idx === hoveredVariantIdx;
+    }
+    function applyStageSmil(stage, play, force = false) {
+      if (!stage) return;
+      const next = play ? 'play' : 'pause';
+      if (!force && stage.dataset.smilState === next) return;
+      stage.dataset.smilState = next;
+      stage.querySelectorAll('svg').forEach(svg => {
+        if (play && typeof svg.unpauseAnimations === 'function') svg.unpauseAnimations();
+        if (!play && typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
+      });
+    }
+    function syncArtboardSmil(force = false) {
+      variants.forEach((_, idx) => {
+        applyStageSmil(document.getElementById('stage-' + idx), shouldPlayStage(idx), force);
+      });
+      applyStageSmil(document.getElementById('focus-stage'), shouldPlayStage('focus'), force);
+    }
+    function syncSmilModeUI() {
+      const btn = document.getElementById('smil-mode-btn');
+      if (btn) btn.textContent = smilPlayAll ? '动画: 全部画板播放' : '动画: 仅选中/悬停 (省电)';
+    }
+    function toggleSmilPlayAll() {
+      smilPlayAll = !smilPlayAll;
+      syncSmilModeUI();
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, { ...prefs, smilPlayAll });
+      syncArtboardSmil();
+      showToast(smilPlayAll ? '已开启全部画板同时播放' : '已切回省电模式：仅选中或悬停的画板播放');
+    }
+    function setHoveredVariant(idx) {
+      if (hoveredVariantIdx === idx) return;
+      hoveredVariantIdx = idx;
+      if (!smilPlayAll) syncArtboardSmil();
+    }
+    function clearHoveredVariant(idx) {
+      if (hoveredVariantIdx !== idx) return;
+      hoveredVariantIdx = -1;
+      if (!smilPlayAll) syncArtboardSmil();
+    }
     function scrubTime(val) {
       const t = Number(val);
       isPlaying = false;
       document.getElementById('play-btn').textContent = '继续';
       document.getElementById('time-readout').textContent = t.toFixed(1) + 's / ' + MAX_DUR.toFixed(1) + 's';
-      getAllSvgs().forEach(svg => {
+      getScrubTargetSvgs().forEach(svg => {
         if (typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
         if (typeof svg.setCurrentTime === 'function') svg.setCurrentTime(t);
       });
+      syncArtboardSmil(true);
     }
     function togglePlay() {
       isPlaying = !isPlaying;
       document.getElementById('play-btn').textContent = isPlaying ? '暂停' : '继续';
-      getAllSvgs().forEach(svg => {
-        if (isPlaying && typeof svg.unpauseAnimations === 'function') svg.unpauseAnimations();
-        if (!isPlaying && typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
-      });
+      syncArtboardSmil(true);
     }
     function replayVariant(idx) {
       mountVariant(idx);
@@ -2163,6 +4282,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById('time-readout').textContent = '0.0s / ' + MAX_DUR.toFixed(1) + 's';
       isPlaying = true;
       document.getElementById('play-btn').textContent = '暂停';
+      syncArtboardSmil(true);
       showToast('已重播全部方案');
     }
 
@@ -2172,22 +4292,35 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       return variantMeta[key];
     }
     function syncGroupFilterOptions() {
-      const sel = document.getElementById('filter-group');
-      if (!sel) return;
+      const row = document.getElementById('filter-group-row');
+      const lbl = document.getElementById('filter-group-label');
+      const list = document.getElementById('filter-group-list');
       const groups = Array.from(new Set(variants.map(v => v.group || '').filter(Boolean))).sort();
-      const prev = sel.value;
       if (!groups.length) {
-        sel.style.display = 'none';
-        sel.value = '';
+        if (row) row.style.display = 'none';
+        filterGroup = '';
+        if (openMoreAccordion === 'group') {
+          openMoreAccordion = '';
+          syncMoreAccordionUI();
+        }
         return;
       }
-      sel.style.display = '';
-      sel.innerHTML = '<option value="">全部目录</option>' + groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
-      if (groups.includes(prev)) sel.value = prev;
+      if (!groups.includes(filterGroup)) filterGroup = '';
+      if (row) row.style.display = '';
+      if (lbl) lbl.textContent = filterGroup || '全部目录';
+      if (list) {
+        const allActive = !filterGroup;
+        const allHtml = `<button type="button" class="ab-parent-opt${allActive ? ' active' : ''}" role="option" aria-selected="${allActive ? 'true' : 'false'}" onclick="selectGroupFilter(-1, event)"><span class="ab-parent-opt-text"><span class="ab-parent-opt-title">全部目录</span></span>${allActive ? MORE_CHECK_SVG : ''}</button>`;
+        const grpHtml = groups.map((g, i) => {
+          const active = filterGroup === g;
+          return `<button type="button" class="ab-parent-opt${active ? ' active' : ''}" role="option" aria-selected="${active ? 'true' : 'false'}" onclick="selectGroupFilter(${i}, event)"><span class="ab-parent-opt-text"><span class="ab-parent-opt-title">${escapeHtml(g)}</span></span>${active ? MORE_CHECK_SVG : ''}</button>`;
+        }).join('');
+        list.innerHTML = allHtml + grpHtml;
+      }
     }
     function applyFilters() {
-      const decFilter = (document.getElementById('filter-decision')?.value || '');
-      const grpFilter = (document.getElementById('filter-group')?.value || '');
+      const decFilter = filterDecision || '';
+      const grpFilter = filterGroup || '';
       variants.forEach((v, idx) => {
         const el = document.getElementById('artboard-' + idx);
         if (!el) return;
@@ -2203,6 +4336,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       });
       renderLineageEdges();
       syncOverlapUI();
+      if (typeof syncCompareUI === 'function') syncCompareUI();
+      if (typeof layoutMinimap === 'function') layoutMinimap();
       if (trashDrawerOpen) renderTrashDrawer();
     }
     function applyDecisionClass(idx) {
@@ -2263,12 +4398,73 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const labels = { adopt: '已采纳', keep: '已保留', reject: '已弃用', '': '已清除状态' };
       showToast(`${v.label}：${labels[next] || ''}`);
     }
+    let openAbMenuIdx = -1;
+    let abParentListOpen = false;
+    function splitVariantLabel(label) {
+      const s = String(label || '').trim();
+      const m = s.match(/^(.+?)\s*\(([^()]+)\)$/);
+      if (m) return { title: m[1].trim(), sub: m[2].trim() };
+      return { title: s, sub: '' };
+    }
+    function closeAbMenu() {
+      if (openAbMenuIdx < 0) {
+        document.querySelectorAll('.ab-menu.open').forEach(el => el.classList.remove('open'));
+        document.querySelectorAll('.artboard.ab-menu-open').forEach(el => el.classList.remove('ab-menu-open'));
+        document.querySelectorAll('.ab-more-trigger.active').forEach(el => el.classList.remove('active'));
+        abParentListOpen = false;
+        return;
+      }
+      const prevIdx = openAbMenuIdx;
+      openAbMenuIdx = -1;
+      abParentListOpen = false;
+      const ab = document.getElementById('artboard-' + prevIdx);
+      const menu = document.getElementById('ab-menu-' + prevIdx);
+      const btn = document.getElementById('ab-more-btn-' + prevIdx);
+      const trig = document.getElementById('ab-parent-trigger-' + prevIdx);
+      const plist = document.getElementById('ab-parent-list-' + prevIdx);
+      if (ab) ab.classList.remove('ab-menu-open');
+      if (menu) menu.classList.remove('open');
+      if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
+      if (trig) { trig.classList.remove('expanded'); trig.setAttribute('aria-expanded', 'false'); }
+      if (plist) plist.classList.remove('open');
+    }
+    function toggleAbMenu(idx, e) {
+      if (e) e.stopPropagation();
+      const willOpen = openAbMenuIdx !== idx;
+      closeAbMenu();
+      closeMoreMenu();
+      closePinClusterMenu();
+      if (!willOpen) return;
+      openAbMenuIdx = idx;
+      abParentListOpen = false;
+      const ab = document.getElementById('artboard-' + idx);
+      const menu = document.getElementById('ab-menu-' + idx);
+      const btn = document.getElementById('ab-more-btn-' + idx);
+      if (ab) ab.classList.add('ab-menu-open');
+      if (menu) menu.classList.add('open');
+      if (btn) { btn.classList.add('active'); btn.setAttribute('aria-expanded', 'true'); }
+    }
+    function toggleAbParentList(idx, e) {
+      if (e) e.stopPropagation();
+      abParentListOpen = !abParentListOpen;
+      const trig = document.getElementById('ab-parent-trigger-' + idx);
+      const plist = document.getElementById('ab-parent-list-' + idx);
+      if (trig) { trig.classList.toggle('expanded', abParentListOpen); trig.setAttribute('aria-expanded', abParentListOpen ? 'true' : 'false'); }
+      if (plist) plist.classList.toggle('open', abParentListOpen);
+    }
+    async function selectAbParent(idx, parentIdx, e) {
+      if (e) e.stopPropagation();
+      closeAbMenu();
+      const parentKey = parentIdx >= 0 && variants[parentIdx] ? variants[parentIdx].key : '';
+      await setVariantParent(idx, parentKey);
+    }
     async function setVariantParent(idx, parentKey) {
       const v = variants[idx];
       if (!v) return;
       if (parentKey === v.key) parentKey = '';
       await persistMetaPatch(v.key, { parent: parentKey });
       renderLineageEdges();
+      renderArtboardBar(idx);
       showToast(parentKey ? '已更新血缘连线' : '已清除血缘连线');
     }
     function renderLineageEdges() {
@@ -2276,15 +4472,37 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!svg) {
         svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('id', 'lineage-svg');
-        svg.innerHTML = '<defs><marker id="wx-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)" /></marker></defs><g id="lineage-group"></g>';
+        svg.innerHTML = [
+          '<defs>',
+          '<marker id="wx-arrow" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">',
+          '<path d="M2,1.5 L7.5,5 L2,8.5" fill="none" stroke="var(--lineage-main)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />',
+          '</marker>',
+          '<marker id="wx-arrow-patch" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">',
+          '<path d="M2,1.5 L7.5,5 L2,8.5" fill="none" stroke="var(--lineage-patch)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />',
+          '</marker>',
+          '</defs>',
+          '<g id="lineage-group"></g>',
+        ].join('');
         worldEl.insertBefore(svg, worldEl.firstChild);
       }
       const g = svg.querySelector('#lineage-group');
       if (!g) return;
       g.innerHTML = '';
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const haloFrag = document.createDocumentFragment();
+      const edgeFrag = document.createDocumentFragment();
+      const dotFrag = document.createDocumentFragment();
       const keyToIdx = {};
       variants.forEach((v, i) => { keyToIdx[v.key] = i; });
+      const START_GAP = 4;
+      const END_GAP = 5;
+      const clamp = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
       let arcLane = 0;
+      const getHeadCenterY = (el, baseY) => {
+        const head = el.querySelector('.artboard-head');
+        const hh = head ? head.offsetHeight : 60;
+        return baseY + clamp(Math.round(hh / 2), 20, 44);
+      };
       variants.forEach((v, childIdx) => {
         const parentKey = getEffectiveParentKey(v);
         if (!parentKey || !(parentKey in keyToIdx)) return;
@@ -2297,47 +4515,126 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const cp = artboardPos[childIdx] || { x: 0, y: 0 };
         const pw = pEl.offsetWidth || currentVp;
         const cw = cEl.offsetWidth || currentVp;
-        const y1 = pp.y + 56;
-        const y2 = cp.y + 56;
-        const rightFlow = cp.x >= pp.x;
-        const sx = rightFlow ? pp.x + pw : pp.x;
-        const ex = rightFlow ? cp.x : cp.x + cw;
-        const spanMinX = Math.min(sx, ex);
-        const spanMaxX = Math.max(sx, ex);
-        const spanMinY = Math.min(y1, y2) - 24;
-        const spanMaxY = Math.max(y1, y2) + 24;
-        const blockers = [];
-        variants.forEach((_, midIdx) => {
-          if (midIdx === parentIdx || midIdx === childIdx) return;
-          const mEl = document.getElementById('artboard-' + midIdx);
-          if (!mEl || mEl.classList.contains('hidden-by-filter')) return;
-          const mp = artboardPos[midIdx] || { x: 0, y: 0 };
-          const mw = mEl.offsetWidth || currentVp;
-          const mh = Math.min(mEl.offsetHeight || 600, 900);
-          if (mp.x < spanMaxX && mp.x + mw > spanMinX && mp.y < spanMaxY && mp.y + mh > spanMinY) {
-            blockers.push(mp);
+        const ph = pEl.offsetHeight || 480;
+        const ch = cEl.offsetHeight || 480;
+        const pHead = pEl.querySelector('.artboard-head');
+        const pHeadH = pHead ? pHead.offsetHeight : 60;
+        const py1 = getHeadCenterY(pEl, pp.y);
+        const cy2 = getHeadCenterY(cEl, cp.y);
+
+        const gapRight = cp.x - (pp.x + pw);
+        const gapLeft = pp.x - (cp.x + cw);
+        const gapDown = cp.y - (pp.y + ph);
+        const gapUp = pp.y - (cp.y + ch);
+
+        let sx = 0, sy = 0, d = '';
+        if (gapDown >= -12) {
+          // Child sits below parent: clean bottom-center -> top-center curve.
+          sx = pp.x + pw / 2;
+          sy = pp.y + ph + START_GAP;
+          const ex = cp.x + cw / 2;
+          const ey = cp.y - END_GAP;
+          const dy = clamp(Math.abs(ey - sy) * 0.48, 22, 120);
+          d = `M ${sx} ${sy} C ${sx} ${sy + dy}, ${ex} ${ey - dy}, ${ex} ${ey}`;
+        } else if (gapUp >= -12) {
+          // Child sits above parent: top-center -> bottom-center curve.
+          sx = pp.x + pw / 2;
+          sy = pp.y - START_GAP;
+          const ex = cp.x + cw / 2;
+          const ey = cp.y + ch + END_GAP;
+          const dy = clamp(Math.abs(ey - sy) * 0.48, 22, 120);
+          d = `M ${sx} ${sy} C ${sx} ${sy - dy}, ${ex} ${ey + dy}, ${ex} ${ey}`;
+        } else if (gapRight >= 0 || gapLeft >= 0) {
+          const rightFlow = gapRight >= 0;
+          const hGap = rightFlow ? gapRight : gapLeft;
+          const spanMinX = rightFlow ? pp.x + pw : cp.x + cw;
+          const spanMaxX = rightFlow ? cp.x : pp.x;
+          const spanMinY = Math.min(py1, cy2) - 24;
+          const spanMaxY = Math.max(py1, cy2) + 24;
+          const blockers = [];
+          variants.forEach((_, midIdx) => {
+            if (midIdx === parentIdx || midIdx === childIdx) return;
+            const mEl = document.getElementById('artboard-' + midIdx);
+            if (!mEl || mEl.classList.contains('hidden-by-filter')) return;
+            const mp = artboardPos[midIdx] || { x: 0, y: 0 };
+            const mw = mEl.offsetWidth || currentVp;
+            const mh = Math.min(mEl.offsetHeight || 600, 900);
+            if (mp.x < spanMaxX && mp.x + mw > spanMinX && mp.y < spanMaxY && mp.y + mh > spanMinY) {
+              blockers.push(mp);
+            }
+          });
+          if (blockers.length) {
+            // Route non-adjacent links cleanly over intervening artboards.
+            const topY = Math.min(pp.y, cp.y, ...blockers.map(b => b.y));
+            const apexY = topY - 38 - (arcLane++) * 26;
+            sx = pp.x + pw / 2;
+            sy = pp.y - START_GAP;
+            const ex = cp.x + cw / 2;
+            const ey = cp.y - END_GAP;
+            const archY = (apexY - 0.125 * (sy + ey)) / 0.75;
+            d = `M ${sx} ${sy} C ${sx} ${archY}, ${ex} ${archY}, ${ex} ${ey}`;
+          } else if (cp.y > pp.y + pHeadH + 80 && hGap < 150) {
+            // Diagonal downward layout near parent: exit side header, enter child top-center smoothly.
+            sx = rightFlow ? pp.x + pw + START_GAP : pp.x - START_GAP;
+            sy = py1;
+            const ex = cp.x + cw / 2;
+            const ey = cp.y - END_GAP;
+            const dx = clamp(Math.abs(ex - sx) * 0.55, 28, 120);
+            const dy = clamp(Math.abs(ey - sy) * 0.45, 28, 120);
+            const c1x = rightFlow ? sx + dx : sx - dx;
+            d = `M ${sx} ${sy} C ${c1x} ${sy}, ${ex} ${ey - dy}, ${ex} ${ey}`;
+          } else {
+            // Side-by-side layout: connect header vertical midpoints with elastic handles.
+            sx = rightFlow ? pp.x + pw + START_GAP : pp.x - START_GAP;
+            sy = py1;
+            const ex = rightFlow ? cp.x - END_GAP : cp.x + cw + END_GAP;
+            const ey = cy2;
+            const dx = clamp(Math.abs(ex - sx) * 0.48, 18, 140);
+            const c1x = rightFlow ? sx + dx : sx - dx;
+            const c2x = rightFlow ? ex - dx : ex + dx;
+            d = `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ey}, ${ex} ${ey}`;
           }
-        });
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('class', isPatchVariant(v) ? 'lineage-edge patch' : 'lineage-edge');
-        path.setAttribute('marker-end', 'url(#wx-arrow)');
-        if (blockers.length) {
-          // Route non-adjacent links above intervening artboards so arrows are never hidden.
-          const topY = Math.min(pp.y, cp.y, ...blockers.map(b => b.y));
-          const apexY = topY - 36 - (arcLane++) * 26;
-          // Cubic Bezier midpoint is 0.125*(y0+y1)+0.75*ctrlY, so solve ctrlY for exact clearance.
-          const archY = (apexY - 0.125 * (pp.y + cp.y)) / 0.75;
-          const asx = pp.x + pw / 2;
-          const aex = cp.x + cw / 2;
-          path.setAttribute('d', `M ${asx} ${pp.y} C ${asx} ${archY}, ${aex} ${archY}, ${aex} ${cp.y}`);
         } else {
-          const dx = Math.max(48, Math.abs(ex - sx) * 0.45);
-          const c1x = rightFlow ? sx + dx : sx - dx;
-          const c2x = rightFlow ? ex - dx : ex + dx;
-          path.setAttribute('d', `M ${sx} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${ex} ${y2}`);
+          // Cards overlap on both axes: arch gracefully above both headers instead of stabbing corners.
+          const topY = Math.min(pp.y, cp.y);
+          const apexY = topY - 38 - (arcLane++) * 26;
+          sx = pp.x + pw / 2;
+          sy = pp.y - START_GAP;
+          const ex = cp.x + cw / 2;
+          const ey = cp.y - END_GAP;
+          const archY = (apexY - 0.125 * (sy + ey)) / 0.75;
+          d = `M ${sx} ${sy} C ${sx} ${archY}, ${ex} ${archY}, ${ex} ${ey}`;
         }
-        g.appendChild(path);
+
+        const isPatch = isPatchVariant(v);
+        const halo = document.createElementNS(SVG_NS, 'path');
+        halo.setAttribute('class', 'lineage-edge-halo');
+        halo.setAttribute('d', d);
+        haloFrag.appendChild(halo);
+
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('class', isPatch ? 'lineage-edge patch' : 'lineage-edge');
+        path.setAttribute('marker-end', isPatch ? 'url(#wx-arrow-patch)' : 'url(#wx-arrow)');
+        path.setAttribute('d', d);
+        edgeFrag.appendChild(path);
+
+        const dotHalo = document.createElementNS(SVG_NS, 'circle');
+        dotHalo.setAttribute('class', 'lineage-dot-halo');
+        dotHalo.setAttribute('cx', sx);
+        dotHalo.setAttribute('cy', sy);
+        dotHalo.setAttribute('r', '5.2');
+        dotFrag.appendChild(dotHalo);
+
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('class', isPatch ? 'lineage-dot patch' : 'lineage-dot');
+        dot.setAttribute('cx', sx);
+        dot.setAttribute('cy', sy);
+        dot.setAttribute('r', '3.5');
+        dotFrag.appendChild(dot);
       });
+      g.appendChild(haloFrag);
+      g.appendChild(edgeFrag);
+      g.appendChild(dotFrag);
     }
 
     /* ---------- Focus View ("逐张看") ---------- */
@@ -2358,14 +4655,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function openFocusOverlay(idx) {
       if (idx < 0 || idx >= variants.length) return;
       focusIdx = idx;
-      selectedVariantIdx = idx;
+      selectArtboard(idx);
       document.getElementById('focus-overlay').classList.add('open');
       renderFocusHeader();
       replayFocus();
+      syncArtboardSmil();
     }
     function closeFocusOverlay() {
       document.getElementById('focus-overlay').classList.remove('open');
+      const stage = document.getElementById('focus-stage');
+      if (stage) stage.innerHTML = '';
+      if (typeof stopHScrollMomentum === 'function') stopHScrollMomentum();
       focusIdx = -1;
+      syncArtboardSmil();
     }
     function stepFocus(delta) {
       if (!variants.length) return;
@@ -2377,7 +4679,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const stage = document.getElementById('focus-stage');
       if (!v || !stage) return;
       stage.innerHTML = '';
-      requestAnimationFrame(() => { stage.innerHTML = v.snippet; });
+      requestAnimationFrame(() => {
+        stage.innerHTML = v.snippet;
+        markHScrollContainers(stage);
+        applyStageSmil(stage, shouldPlayStage('focus'), true);
+      });
     }
 
     /* ---------- Offline Feedback Copy ---------- */
@@ -2408,30 +4714,104 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     /* ---------- Pan / Zoom / Artboard Drag ---------- */
     let dragState = null;
+    let suppressNextContextMenu = false;
+    function canConsumeHorizontalWheel(target, phone, dx) {
+      if (!dx) return false;
+      let el = target && target.nodeType === 1 ? target : target?.parentElement;
+      while (el && el !== phone) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          const ox = getComputedStyle(el).overflowX;
+          if (ox === 'auto' || ox === 'scroll') {
+            const atLeft = el.scrollLeft <= 0.5;
+            const atRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 0.5;
+            if ((dx < 0 && !atLeft) || (dx > 0 && !atRight)) return true;
+          }
+        }
+        el = el.parentElement;
+      }
+      return false;
+    }
+    function resetTransientInteraction(commit) {
+      if (!commit) {
+        spaceDown = false;
+        viewportEl.classList.remove('space-ready');
+        if (typeof boxDrag !== 'undefined' && boxDrag) {
+          boxDrag = null;
+          if (typeof hideCommentHover === 'function') hideCommentHover();
+        }
+      }
+      if (!dragState) return;
+      const d = dragState;
+      dragState = null;
+      viewportEl.classList.remove('panning');
+      if (d.type === 'pan') {
+        if (commit && d.button === 2 && d.moved) {
+          suppressNextContextMenu = true;
+          setTimeout(() => { suppressNextContextMenu = false; }, 120);
+        }
+        if (commit) {
+          const [vx, vy] = computeReleaseVelocity(d.samples || [], performance.now());
+          startMomentum(vx, vy);
+        }
+      } else if (d.type === 'artboard') {
+        const el = document.getElementById('artboard-' + d.idx);
+        if (el) el.classList.remove('dragging');
+        if (commit) {
+          const v = variants[d.idx];
+          const nudged = autoAvoidOverlap ? resolveOverlapFor(d.idx) : false;
+          const p = artboardPos[d.idx];
+          if (nudged) {
+            renderLineageEdges();
+            scheduleSaveLayout();
+            showToast('已自动避开重叠画板（可在右上「⋯」切为自由叠放）', 2000);
+          }
+          syncOverlapUI();
+          layoutMinimap();
+          if (v && p && SERVER_CFG.enabled) {
+            persistMetaPatch(v.key, { pos: { x: Math.round(p.x), y: Math.round(p.y) } });
+          }
+        }
+      }
+    }
     viewportEl.addEventListener('pointerdown', (e) => {
       const isBlank = e.target === viewportEl || e.target === worldEl;
       const middleOrRight = e.button === 1 || e.button === 2;
       if (middleOrRight || spaceDown || isBlank) {
+        clearNavPeek(true);
         if (e.button === 2) e.preventDefault();
+        stopCamAnim();
+        const now = performance.now();
         dragState = {
           type: 'pan',
+          button: e.button,
+          moved: false,
           startX: e.clientX,
           startY: e.clientY,
           origX: cam.x,
-          origY: cam.y
+          origY: cam.y,
+          samples: [[now, e.clientX, e.clientY]]
         };
         viewportEl.classList.add('panning');
         viewportEl.setPointerCapture(e.pointerId);
       }
     });
     viewportEl.addEventListener('contextmenu', (e) => {
-      if (e.target === viewportEl || e.target === worldEl) e.preventDefault();
+      if (suppressNextContextMenu || e.target === viewportEl || e.target === worldEl) {
+        suppressNextContextMenu = false;
+        e.preventDefault();
+      }
     });
     window.addEventListener('pointermove', (e) => {
       if (!dragState) return;
       if (dragState.type === 'pan') {
+        if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 4) {
+          dragState.moved = true;
+        }
         cam.x = dragState.origX + (e.clientX - dragState.startX);
         cam.y = dragState.origY + (e.clientY - dragState.startY);
+        const now = performance.now();
+        dragState.samples.push([now, e.clientX, e.clientY]);
+        if (dragState.samples.length > 16) dragState.samples.shift();
         scheduleCamera();
       } else if (dragState.type === 'artboard') {
         const dx = (e.clientX - dragState.startX) / cam.scale;
@@ -2441,58 +4821,72 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const el = document.getElementById('artboard-' + dragState.idx);
         if (el) el.style.transform = `translate(${p.x}px, ${p.y}px)`;
         renderLineageEdges();
+        layoutMinimap();
         scheduleSaveLayout();
       }
     });
-    window.addEventListener('pointerup', () => {
-      if (!dragState) return;
-      if (dragState.type === 'artboard') {
-        const el = document.getElementById('artboard-' + dragState.idx);
-        if (el) el.classList.remove('dragging');
-        const v = variants[dragState.idx];
-        const nudged = autoAvoidOverlap ? resolveOverlapFor(dragState.idx) : false;
-        const p = artboardPos[dragState.idx];
-        if (nudged) {
-          renderLineageEdges();
-          scheduleSaveLayout();
-          showToast('已自动避开重叠画板（可在右下角切为「自由叠放」）', 2000);
-        }
-        syncOverlapUI();
-        if (v && p && SERVER_CFG.enabled) {
-          persistMetaPatch(v.key, { pos: { x: Math.round(p.x), y: Math.round(p.y) } });
-        }
-      }
-      dragState = null;
-      viewportEl.classList.remove('panning');
+    window.addEventListener('pointerup', () => resetTransientInteraction(true));
+    window.addEventListener('pointercancel', () => resetTransientInteraction(false));
+    window.addEventListener('blur', () => resetTransientInteraction(false));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetTransientInteraction(false);
     });
     viewportEl.addEventListener('wheel', (e) => {
+      const { dx, dy, pinch } = normalizeWheel(e);
+      if (!pinch && e.target.closest && e.target.closest('.ab-parent-list, .more-menu')) return;
       const insidePhone = e.target.closest && e.target.closest('.phone');
-      const isPinch = e.ctrlKey || e.metaKey;
-      // Allow horizontal trackpad scroll inside horizontal swipe galleries
-      if (insidePhone && !isPinch && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (insidePhone && !pinch && !e.shiftKey && Math.abs(dx) > Math.abs(dy) && canConsumeHorizontalWheel(e.target, insidePhone, dx)) return;
       e.preventDefault();
-      if (isPinch || !insidePhone) {
-        const factor = Math.exp(-e.deltaY * (isPinch ? 0.008 : 0.0022));
-        zoomAt(e.clientX, e.clientY, factor);
+      stopCamAnim();
+      if (pinch) {
+        const factor = Math.exp(-_clamp(dy, -30, 30) * 0.01);
+        zoomAt(e.clientX, e.clientY, factor, true);
       } else {
-        cam.y -= e.deltaY;
-        cam.x -= e.deltaX;
+        cam.x -= dx;
+        cam.y -= dy;
         scheduleCamera();
       }
     }, { passive: false });
+    viewportEl.addEventListener('gesturestart', (e) => {
+      e.preventDefault();
+      stopCamAnim();
+      _gestureActive = true;
+      _gestureBaseZ = cam.scale;
+    }, { passive: false });
+    viewportEl.addEventListener('gesturechange', (e) => {
+      e.preventDefault();
+      if (!_gestureActive) return;
+      const target = _gestureBaseZ * e.scale;
+      zoomAt(e.clientX, e.clientY, rubberScale(target) / cam.scale, true);
+    }, { passive: false });
+    viewportEl.addEventListener('gestureend', (e) => {
+      e.preventDefault();
+      _gestureActive = false;
+      settleZoomLimits(e.clientX, e.clientY);
+    }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
-      const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName;
+      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || !!activeEl?.isContentEditable;
       if (inInput) return;
+      if (e.key === '0' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); fitAll(true); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (toolMode === 'comment' && e.key === 'Tab' && cycleCommentLayer(e.shiftKey ? -1 : 1)) {
         e.preventDefault();
         return;
       }
-      if (e.code === 'Space') { spaceDown = true; viewportEl.classList.add('space-ready'); }
+      if (e.code === 'Space') {
+        if (!['BUTTON', 'A', 'SUMMARY'].includes(tag)) e.preventDefault();
+        spaceDown = true;
+        viewportEl.classList.add('space-ready');
+        return;
+      }
       if (e.key === 'c' || e.key === 'C') setTool(toolMode === 'comment' ? 'browse' : 'comment');
       if (e.key === 'e' || e.key === 'E') setTool(toolMode === 'edit' ? 'browse' : 'edit');
       if (e.key === 's' || e.key === 'S') setTool(toolMode === 'sort' ? 'browse' : 'sort');
       if (e.key === 'h' || e.key === 'H') { e.preventDefault(); togglePinsVisible(); return; }
+      if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleCompareSync(); return; }
       if (focusIdx >= 0) {
         if (e.key === 'Escape') { closeFocusOverlay(); return; }
         if (e.key === 'ArrowLeft') { stepFocus(-1); return; }
@@ -2503,22 +4897,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         closeCommentPopover();
         closeTextPopover();
         closePinClusterMenu();
+        closeAbMenu();
+        closeMoreMenu();
         if (e.key === 'Escape' && trashDrawerOpen) toggleTrashDrawer(false);
+        if (e.key === 'Escape' && navPeek) clearNavPeek(true);
         setTool('browse');
       }
-      if ((e.key === '+' || e.key === '=') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); zoomBy(1.18); }
-      if (e.key === '-' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); zoomBy(0.85); }
-      if (e.key === '0' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); fitAll(); }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomStep(1); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomStep(-1); return; }
+      if (e.shiftKey && (e.code === 'Digit0' || e.key === ')')) { e.preventDefault(); zoomToPreset(1); return; }
+      if (e.shiftKey && (e.code === 'Digit1' || e.key === '!')) { e.preventDefault(); fitAll(true); return; }
+      if (e.shiftKey && (e.code === 'Digit2' || e.key === '@')) { e.preventDefault(); focusArtboard(selectedVariantIdx); return; }
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') { spaceDown = false; viewportEl.classList.remove('space-ready'); }
     });
 
     function startArtboardDrag(e, idx) {
-      if (e.target.closest('button, details, summary, input, select')) return;
+      if (e.target.closest('.ab-hover-bar, .ab-menu, button, details, summary, input, select')) return;
       e.stopPropagation();
-      selectedVariantIdx = idx;
-      document.querySelectorAll('.artboard').forEach((el, i) => el.classList.toggle('selected', i === idx));
+      selectArtboard(idx);
       const p = artboardPos[idx] || { x: 0, y: 0 };
       const el = document.getElementById('artboard-' + idx);
       if (el) el.classList.add('dragging');
@@ -2558,59 +4956,114 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const previewBanner = activePv
         ? `<div class="ab-notice preview"><span>正在预览局部方案「${escapeHtml(activePv.patchLabel)}」（未写盘）</span><span class="pv-btns"><button type="button" class="ab-btn" onclick="clearPatchPreview('${escapeHtml(v.key)}')">退出预览</button>${SERVER_CFG.enabled ? `<button type="button" class="ab-btn merge" onclick="mergePatchVariant(${activePv.patchIdx})">采纳并合并</button>` : ''}</span></div>`
         : '';
-      const copyClass = isPatch ? 'ab-btn disabled-patch' : (r.error_count > 0 ? 'ab-btn copy blocked' : 'ab-btn copy');
-      const copyLabel = isPatch ? '复制(请先合并)' : (r.error_count > 0 ? '复制(含报错)' : '复制公众号富文本');
-      const dirtyBtns = v.dirty
-        ? (SERVER_CFG.enabled ? '<button type="button" class="ab-btn save" onclick="saveVariantToDisk(' + idx + ')">写回源文件</button>' : '')
-          + '<button type="button" class="ab-btn" onclick="resetVariant(' + idx + ')">还原</button>'
+      const copyClass = isPatch ? 'ab-menu-item muted' : (r.error_count > 0 ? 'ab-act-btn primary blocked' : 'ab-act-btn primary');
+      const copyShortLabel = r.error_count > 0 ? '复制!' : '复制';
+      const copyTitle = r.error_count > 0 ? '含报错项，点击仍可复制公众号富文本' : '复制公众号富文本';
+      const dirtyRowHtml = v.dirty
+        ? `<div class="ab-dirty-row"><span class="ab-dirty-label">● 已改 ${v.editCount} 处</span><span class="ab-dirty-btns">${SERVER_CFG.enabled ? '<button type="button" class="ab-btn save" onclick="saveVariantToDisk(' + idx + ')">写回源文件</button>' : ''}<button type="button" class="ab-btn" onclick="resetVariant(' + idx + ')">还原</button></span></div>`
         : '';
       const dirtyTag = v.dirty ? ' <span style="color:var(--accent);">● 已改' + v.editCount + '</span>' : '';
-      const groupTag = v.group ? `<span class="ab-group-tag" title="${escapeHtml(v.group)}">${escapeHtml(v.group)}</span>` : '';
       const patchBadge = isPatch
         ? `<span class="patch-badge" title="局部碎片：仅替换原稿对应模块">局部 · ${escapeHtml(v.patch.targetLabel || ('模块 ' + (Number(v.patch.targetIndex || 0) + 1)))}</span>`
         : '';
       const m = getMeta(v.key);
       const dec = m.decision || '';
-      const decBtns = [
+      const segBtns = [
         ['adopt', '采纳'],
         ['keep', '保留'],
         ['reject', '弃用']
-      ].map(([k, txt]) => `<button type="button" class="dec-btn ${k}${dec === k ? ' active' : ''}" onclick="setVariantDecision(${idx}, '${k}', event)">${txt}</button>`).join('');
+      ].map(([k, txt]) => `<button type="button" class="ab-seg-btn ${k}${dec === k ? ' active' : ''}" onclick="setVariantDecision(${idx}, '${k}', event)" aria-pressed="${dec === k ? 'true' : 'false'}">${dec === k ? '<span class="ab-seg-dot"></span>' : ''}${txt}</button>`).join('');
       const effParent = getEffectiveParentKey(v);
-      const parentOpts = variants.length > 1
-        ? `<select class="ab-select-parent" title="设置上游来源方案（绘制血缘箭头）" onchange="setVariantParent(${idx}, this.value)"><option value="">无上游</option>`
-          + variants.filter((_, j) => j !== idx).map(ov => `<option value="${escapeHtml(ov.key)}"${effParent === ov.key ? ' selected' : ''}>← ${escapeHtml(ov.label)}</option>`).join('')
-          + `</select>`
+      const parentObj = effParent ? variants.find(ov => ov.key === effParent) : null;
+      const parentParsed = parentObj ? splitVariantLabel(parentObj.label) : { title: '无上游', sub: '独立根方案' };
+      const checkSvg = '<svg class="ab-parent-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      const parentSectionHtml = variants.length > 1
+        ? `<div class="ab-menu-section">上游来源（血缘连线）</div>
+           <button type="button" class="ab-parent-trigger" id="ab-parent-trigger-${idx}" aria-expanded="false" onclick="toggleAbParentList(${idx}, event)">
+             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted);flex-shrink:0;"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+             <span class="ab-parent-trigger-body">
+               <span class="ab-parent-trigger-title">${escapeHtml(parentParsed.title)}</span>
+               ${parentParsed.sub ? `<span class="ab-parent-trigger-sub">${escapeHtml(parentParsed.sub)}</span>` : ''}
+             </span>
+             <svg class="ab-parent-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+           </button>
+           <div class="ab-parent-list" id="ab-parent-list-${idx}" role="listbox">
+             <button type="button" class="ab-parent-opt${!effParent ? ' active' : ''}" role="option" aria-selected="${!effParent ? 'true' : 'false'}" onclick="selectAbParent(${idx}, -1, event)">
+               <span class="ab-parent-opt-text">
+                 <span class="ab-parent-opt-title">无上游</span>
+                 <span class="ab-parent-opt-sub">独立根方案</span>
+               </span>
+               ${!effParent ? checkSvg : ''}
+             </button>
+             <div class="ab-menu-sep"></div>
+             ${variants.map((ov, j) => {
+               if (j === idx) return '';
+               const p = splitVariantLabel(ov.label);
+               const isSel = effParent === ov.key;
+               return `<button type="button" class="ab-parent-opt${isSel ? ' active' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" onclick="selectAbParent(${idx}, ${j}, event)">
+                 <span class="ab-parent-opt-text">
+                   <span class="ab-parent-opt-title">${escapeHtml(p.title)}</span>
+                   ${p.sub ? `<span class="ab-parent-opt-sub">${escapeHtml(p.sub)}</span>` : ''}
+                 </span>
+                 ${isSel ? checkSvg : ''}
+               </button>`;
+             }).join('')}
+           </div>
+           <div class="ab-menu-sep"></div>`
         : '';
       const isPreviewingSelf = isPatch && activePatchPreviews[v.patch.parentKey] && activePatchPreviews[v.patch.parentKey].patchKey === v.key;
-      const patchActionBtns = isPatch
-        ? `<button type="button" class="ab-btn apply${isPreviewingSelf ? ' active' : ''}" onclick="togglePatchPreview(${idx})" title="临时替换到原稿对应模块查看上下文搭配，不写盘">${isPreviewingSelf ? '还原原稿' : '套用到原稿'}</button>`
-          + (SERVER_CFG.enabled ? `<button type="button" class="ab-btn merge" onclick="mergePatchVariant(${idx})" title="精准替换原稿对应模块并归档同组碎片（自动备份 .bak）">采纳并合并</button>` : '')
+      const primaryActionHtml = isPatch
+        ? `<button type="button" class="ab-act-btn soft-teal${isPreviewingSelf ? ' active' : ''}" onclick="togglePatchPreview(${idx})" title="临时替换到原稿对应模块预览，不写盘">${isPreviewingSelf ? '还原' : '套用'}</button>`
+          + (SERVER_CFG.enabled ? `<button type="button" class="ab-act-btn merge" onclick="mergePatchVariant(${idx})" title="替换原稿对应模块并归档同组碎片（自动备份 .bak）">合并</button>` : '')
+        : `<button type="button" class="${copyClass}" onclick="copyVariant(${idx})" title="${copyTitle}">${copyShortLabel}</button>`;
+      const branchBtnHtml = isPatch
+        ? ''
+        : `<button type="button" class="ab-icon-btn branch" onclick="openBranchComposer(${idx}, this, event)" title="衍生对比方案" aria-label="衍生对比方案"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></button>`;
+      const patchCopyMenuHtml = isPatch
+        ? `<button type="button" class="ab-menu-item muted" onclick="closeAbMenu();copyVariant(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>复制（请先合并）</span></button>`
         : '';
-      const exportDisabledAttr = isPatch ? 'class="ab-btn disabled-patch" title="局部碎片不可直接当作整篇文章导出，请先「采纳并合并」回原稿"' : 'class="ab-btn"';
+      const groupMetaHtml = v.group
+        ? `<div class="ab-menu-meta"><span>分组</span><span class="ab-menu-meta-val" title="${escapeHtml(v.group)}">${escapeHtml(v.group)}</span></div>`
+        : '';
+      const trashLabel = SERVER_CFG.enabled ? '移入回收站' : '隐藏此方案';
+      const isInCompare = compareKeys.includes(v.key);
+      const compareMenuHtml = `<button type="button" class="ab-menu-item" onclick="closeAbMenu();toggleCompareKey(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg><span>${isInCompare ? '移出同步对比' : '加入同步对比'}</span></button>`;
+      const menuOpen = openAbMenuIdx === idx;
       headEl.innerHTML = `
-        <div class="ab-top">
-          <span class="ab-title"><span class="drag-grip">::</span>${escapeHtml(v.label)}${patchBadge}${groupTag}${dirtyTag}<span class="ab-size">${r.size_kb || (new Blob([v.snippet]).size / 1024).toFixed(1)}KB</span></span>
+        <div class="ab-top" title="拖曳摆位 · 双击逐张看" ondblclick="openFocusOverlay(${idx})">
+          <span class="ab-title"><span class="drag-grip">::</span><span class="ab-title-text">${escapeHtml(v.label)}</span>${patchBadge}${dirtyTag}<span class="ab-size">${r.size_kb || (new Blob([v.snippet]).size / 1024).toFixed(1)}KB</span></span>
           <span class="lamp ${lampClass}">${lampText}</span>
-        </div>
-        <div class="decision-row">
-          ${decBtns}
-          ${parentOpts}
-          <button type="button" class="ab-btn" style="margin-left:auto;" onclick="openFocusOverlay(${idx})">逐张看</button>
-        </div>
-        <div class="ab-actions">
-          ${patchActionBtns}
-          <button type="button" class="${copyClass}" onclick="copyVariant(${idx})"${isPatch ? ' title="局部碎片不可直接当作整篇文章发布，请先「采纳并合并」回原稿"' : ''}>${copyLabel}</button>
-          ${dirtyBtns}
-          <button type="button" ${exportDisabledAttr} onclick="downloadVariant(${idx})">导出HTML</button>
-          <button type="button" class="ab-btn" onclick="replayVariant(${idx})">重播</button>
-          ${isPatch ? '' : `<button type="button" class="ab-btn branch" onclick="openBranchComposer(${idx}, this, event)" title="保留原稿，基于此方案衍生新对比稿并连接血缘箭头">衍生</button>`}
-          <button type="button" class="ab-btn danger" onclick="trashVariant(${idx})" title="${SERVER_CFG.enabled ? '移入回收站（可还原或彻底清理）' : '在离线视图中隐藏此方案'}">${SERVER_CFG.enabled ? '移入回收站' : '隐藏'}</button>
         </div>
         ${previewBanner}
         ${serverSyncBadge}
         ${dataImgBadge}
         ${issuesHtml}
+        <div class="ab-hover-bar">
+          <div class="ab-hover-inner">
+            <div class="ab-bar-row">
+              <div class="ab-seg" role="group" aria-label="方案决策">${segBtns}</div>
+              <div class="ab-bar-right">
+                ${primaryActionHtml}
+                <button type="button" class="ab-icon-btn" onclick="openFocusOverlay(${idx})" title="逐张看" aria-label="逐张看"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+                ${branchBtnHtml}
+                <div class="ab-more-wrap">
+                  <button type="button" class="ab-icon-btn ab-more-trigger${menuOpen ? ' active' : ''}" id="ab-more-btn-${idx}" aria-haspopup="menu" aria-expanded="${menuOpen ? 'true' : 'false'}" onclick="toggleAbMenu(${idx}, event)" title="更多操作" aria-label="更多操作"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+                  <div class="ab-menu${menuOpen ? ' open' : ''}" id="ab-menu-${idx}" role="menu" onclick="event.stopPropagation()">
+                    ${parentSectionHtml}
+                    ${patchCopyMenuHtml}
+                    <button type="button" class="ab-menu-item${isPatch ? ' muted' : ''}" onclick="closeAbMenu();downloadVariant(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>${isPatch ? '导出 HTML（需先合并）' : '导出 HTML'}</span></button>
+                    <button type="button" class="ab-menu-item" onclick="closeAbMenu();replayVariant(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>重播动画</span></button>
+                    ${compareMenuHtml}
+                    ${groupMetaHtml}
+                    <div class="ab-menu-sep"></div>
+                    <button type="button" class="ab-menu-item danger" onclick="closeAbMenu();trashVariant(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg><span>${trashLabel}</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            ${dirtyRowHtml}
+          </div>
+        </div>
       `;
       applyDecisionClass(idx);
     }
@@ -2632,10 +5085,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 <div class="wechat-sub">${escapeHtml(v.label)}${v.group ? ' · ' + escapeHtml(v.group) : ''} · 公众号草稿模拟</div>
               </header>`;
         return `
-          <section class="artboard${isPatch ? ' is-patch' : ''}" id="artboard-${idx}" data-idx="${idx}" data-key="${escapeHtml(v.key)}" style="transform:translate(${p.x}px, ${p.y}px);">
-            <div class="artboard-head" id="ab-head-${idx}" onpointerdown="startArtboardDrag(event, ${idx})" ondblclick="openFocusOverlay(${idx})"></div>
+          <section class="artboard${isPatch ? ' is-patch' : ''}" id="artboard-${idx}" data-idx="${idx}" data-key="${escapeHtml(v.key)}" style="transform:translate(${p.x}px, ${p.y}px);" onpointerenter="setHoveredVariant(${idx})" onpointerleave="clearHoveredVariant(${idx})">
+            <div class="artboard-head" id="ab-head-${idx}" onpointerdown="startArtboardDrag(event, ${idx})"></div>
             <div class="phone-wrap">
-              <main class="phone" id="phone-${idx}" data-idx="${idx}">
+              <main class="phone" id="phone-${idx}" data-idx="${idx}" onpointerdown="selectArtboard(${idx})">
                 ${phoneHead}
                 <article class="article-body" style="${isPatch ? 'padding:8px;' : ''}">
                   ${topProse}
@@ -2657,6 +5110,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       applyFilters();
       renderPins();
       renderLineageEdges();
+      syncArtboardResizeObserver();
     }
 
     function getCleanSectionContainer(doc) {
@@ -2685,6 +5139,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           note.style.marginTop = '8px';
           note.textContent = '当前仅识别到 ' + sections.length + ' 个顶层 <section> 模块，无需排序（不拆 SVG 内部节点，防止破坏 SMIL ID 引用）。';
           stage.appendChild(note);
+          applyStageSmil(stage, shouldPlayStage(idx), true);
           return;
         }
         sections.forEach((sec, sIdx) => {
@@ -2726,6 +5181,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           frag.appendChild(wrap);
         });
         stage.replaceChildren(frag);
+        applyStageSmil(stage, shouldPlayStage(idx), true);
         return;
       }
       const v = variants[idx];
@@ -2744,7 +5200,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
       }
       stage.innerHTML = htmlToMount;
+      markHScrollContainers(stage);
       if (toolMode === 'edit') attachEditVisualHints(stage);
+      applyStageSmil(stage, shouldPlayStage(idx), true);
     }
 
     function attachEditVisualHints(stage) {
@@ -2827,6 +5285,238 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       return cur;
     }
+
+    /* ---------- Horizontal Swipe Drag-to-Scroll (Plan B: inertia + compare sync) ---------- */
+    let _hScrollDrag = null;
+    let _hScrollAnimId = 0;
+    let _suppressHScrollClickUntil = 0;
+    let _syncingHScroll = false;
+
+    function isHScrollable(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const ov = getComputedStyle(el).overflowX;
+      if (ov !== 'auto' && ov !== 'scroll' && ov !== 'overlay') return false;
+      return el.scrollWidth > el.clientWidth + 1;
+    }
+    function markHScrollContainers(stage) {
+      if (!stage) return;
+      stage.querySelectorAll('[data-hscroll]').forEach(el => el.removeAttribute('data-hscroll'));
+      stage.querySelectorAll('*').forEach(el => {
+        if (isHScrollable(el)) el.setAttribute('data-hscroll', '1');
+      });
+    }
+    function findHScrollTarget(el, stage) {
+      let cur = el;
+      while (cur && cur !== stage) {
+        if (isHScrollable(cur)) {
+          cur.setAttribute('data-hscroll', '1');
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    function stopHScrollMomentum() {
+      if (_hScrollAnimId) {
+        cancelAnimationFrame(_hScrollAnimId);
+        _hScrollAnimId = 0;
+      }
+    }
+    function resolvePeerHScroll(srcStage, srcEl, dstStage) {
+      const srcPath = getElementPath(srcStage, srcEl);
+      if (srcPath) {
+        const candidate = resolveElementPath(dstStage, srcPath);
+        if (candidate && isHScrollable(candidate)) return candidate;
+      }
+      const srcAll = Array.from(srcStage.querySelectorAll('[data-hscroll="1"]'));
+      const ordinal = srcAll.indexOf(srcEl);
+      if (ordinal >= 0) {
+        const dstAll = Array.from(dstStage.querySelectorAll('[data-hscroll="1"]'));
+        if (dstAll[ordinal] && isHScrollable(dstAll[ordinal])) return dstAll[ordinal];
+      }
+      return null;
+    }
+    function syncHScrollToPeers(srcStage, srcEl) {
+      if (!compareSync || _syncingHScroll || !srcStage || srcStage.id === 'focus-stage') return;
+      const srcIdx = Number(srcStage.dataset.idx);
+      const targets = getCompareIndices();
+      if (!targets.includes(srcIdx) || targets.length < 2) return;
+      const srcMax = srcEl.scrollWidth - srcEl.clientWidth;
+      if (srcMax <= 0) return;
+      const ratio = srcEl.scrollLeft / srcMax;
+      _syncingHScroll = true;
+      try {
+        targets.forEach(dstIdx => {
+          if (dstIdx === srcIdx) return;
+          const dstStage = document.getElementById('stage-' + dstIdx);
+          if (!dstStage) return;
+          const dstEl = resolvePeerHScroll(srcStage, srcEl, dstStage);
+          if (!dstEl) return;
+          const dstMax = dstEl.scrollWidth - dstEl.clientWidth;
+          if (dstMax <= 0) return;
+          dstEl.scrollLeft = ratio * dstMax;
+        });
+      } finally {
+        _syncingHScroll = false;
+      }
+    }
+    function startHScrollMomentum(el, stage, vxScroll) {
+      stopHScrollMomentum();
+      const speed = Math.abs(vxScroll);
+      if (speed < 0.08 || _reducedMotion()) return;
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 0) return;
+      const tau = -1 / Math.log(CAM_RATE);
+      const duration = Math.min(1800, tau * Math.log(speed / 0.015));
+      const startLeft = el.scrollLeft;
+      const t0 = performance.now();
+      const tick = (now) => {
+        if (!el.isConnected) { _hScrollAnimId = 0; return; }
+        const elapsed = Math.max(0, now - t0);
+        const k = tau * (1 - Math.exp(-Math.min(elapsed, duration) / tau));
+        const nextLeft = Math.max(0, Math.min(maxScroll, startLeft + vxScroll * k));
+        el.scrollLeft = nextLeft;
+        syncHScrollToPeers(stage, el);
+        if (elapsed >= duration || nextLeft === 0 || nextLeft === maxScroll) {
+          _hScrollAnimId = 0;
+          return;
+        }
+        _hScrollAnimId = requestAnimationFrame(tick);
+      };
+      _hScrollAnimId = requestAnimationFrame(tick);
+    }
+    function finishHScrollDrag(commit) {
+      if (!_hScrollDrag) return;
+      const d = _hScrollDrag;
+      _hScrollDrag = null;
+      d.el.classList.remove('is-hdragging');
+      if (d.moved) {
+        _suppressHScrollClickUntil = performance.now() + 260;
+        if (commit) {
+          const [vx] = computeReleaseVelocity(d.samples, performance.now());
+          startHScrollMomentum(d.el, d.stage, -vx / d.scale);
+        }
+      }
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || spaceDown) return;
+      const stage = e.target.closest && e.target.closest('.stage-host');
+      if (!stage) return;
+      const isFocus = stage.id === 'focus-stage';
+      if (!isFocus && toolMode !== 'browse') return;
+      if (e.target.closest && e.target.closest('.ab-hover-bar, .ab-menu, button, input, textarea, select, .pin, .pin-region, .pin-cluster, .sort-bar')) return;
+      const scroller = findHScrollTarget(e.target, stage);
+      if (!scroller) return;
+      stopHScrollMomentum();
+      const now = performance.now();
+      _hScrollDrag = {
+        el: scroller,
+        stage,
+        scale: isFocus ? 1 : (cam.scale || 1),
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startLeft: scroller.scrollLeft,
+        moved: false,
+        samples: [[now, e.clientX, e.clientY]]
+      };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!_hScrollDrag || e.pointerId !== _hScrollDrag.pointerId) return;
+      const d = _hScrollDrag;
+      const dx = e.clientX - d.startX;
+      if (!d.moved && Math.abs(dx) >= 5) {
+        d.moved = true;
+        d.el.classList.add('is-hdragging');
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      }
+      if (!d.moved) return;
+      d.el.scrollLeft = d.startLeft - dx / d.scale;
+      const now = performance.now();
+      d.samples.push([now, e.clientX, e.clientY]);
+      if (d.samples.length > 16) d.samples.shift();
+      syncHScrollToPeers(d.stage, d.el);
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (_hScrollDrag && e.pointerId === _hScrollDrag.pointerId) finishHScrollDrag(true);
+    });
+    window.addEventListener('pointercancel', (e) => {
+      if (_hScrollDrag && e.pointerId === _hScrollDrag.pointerId) finishHScrollDrag(false);
+    });
+    window.addEventListener('blur', () => finishHScrollDrag(false));
+    document.addEventListener('dragstart', (e) => {
+      if (e.target.closest && e.target.closest('[data-hscroll="1"]')) e.preventDefault();
+    });
+    document.addEventListener('wheel', () => {
+      if (_hScrollAnimId) stopHScrollMomentum();
+    }, { passive: true, capture: true });
+    document.addEventListener('scroll', (e) => {
+      if (!compareSync || _syncingHScroll || _hScrollDrag) return;
+      const el = e.target;
+      if (!el || el.nodeType !== 1 || !el.closest) return;
+      const stage = el.closest('.stage-host');
+      if (!stage || stage.id === 'focus-stage') return;
+      if (isHScrollable(el)) syncHScrollToPeers(stage, el);
+    }, { passive: true, capture: true });
+    document.addEventListener('click', (e) => {
+      if (e.isTrusted && performance.now() < _suppressHScrollClickUntil) {
+        _suppressHScrollClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    document.addEventListener('click', (e) => {
+      if (!e.isTrusted || !compareSync || toolMode !== 'browse' || _mirroringClick) return;
+      if (e.target.closest && e.target.closest('.ab-hover-bar, .ab-menu, button, input, select, a, .pin, .pin-region, .pin-cluster, .topbar, .drawer, .nav-panel, .tool-dock, .zoom-dock, .minimap')) return;
+      const srcStage = e.target.closest && e.target.closest('.stage-host');
+      if (!srcStage || srcStage.id === 'focus-stage') return;
+      const srcIdx = Number(srcStage.dataset.idx);
+      const targets = getCompareIndices();
+      if (!targets.includes(srcIdx) || targets.length < 2) return;
+      const srcRect = srcStage.getBoundingClientRect();
+      if (srcRect.width < 1 || srcRect.height < 1) return;
+      const nx = Math.max(0, Math.min(1, (e.clientX - srcRect.left) / srcRect.width));
+      const ny = Math.max(0, Math.min(1, (e.clientY - srcRect.top) / srcRect.height));
+      const srcPath = getElementPath(srcStage, e.target);
+      const srcTag = e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      _mirroringClick = true;
+      try {
+        targets.forEach(dstIdx => {
+          if (dstIdx === srcIdx) return;
+          const dstStage = document.getElementById('stage-' + dstIdx);
+          if (!dstStage) return;
+          const dstRect = dstStage.getBoundingClientRect();
+          const tx = dstRect.left + nx * dstRect.width;
+          const ty = dstRect.top + ny * dstRect.height;
+          let targetEl = null;
+          if (srcPath) {
+            const candidate = resolveElementPath(dstStage, srcPath);
+            if (candidate && candidate.tagName && candidate.tagName.toUpperCase() === srcTag) {
+              targetEl = candidate;
+            }
+          }
+          if (!targetEl && tx >= 0 && tx <= window.innerWidth && ty >= 0 && ty <= window.innerHeight) {
+            const hit = document.elementFromPoint(tx, ty);
+            if (hit && dstStage.contains(hit)) targetEl = hit;
+          }
+          if (!targetEl) return;
+          targetEl.dispatchEvent(new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: tx,
+            clientY: ty
+          }));
+          if (tx >= 0 && tx <= window.innerWidth && ty >= 0 && ty <= window.innerHeight) {
+            spawnMirrorRipple(tx, ty);
+          }
+        });
+      } finally {
+        _mirroringClick = false;
+      }
+    }, true);
 
     document.addEventListener('dblclick', (e) => {
       if (toolMode !== 'edit') return;
@@ -3161,9 +5851,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       return [...visible, ...wrappers, ...masks];
     }
 
-    function formatLayerLabel(el, phone, idx, total) {
+    function formatLayerLabel(el, phone, idx, total, showHint = true) {
       const base = describeTarget(el, phone);
-      return total > 1 ? `${base} · 层 ${idx + 1}/${total} (Tab 切换)` : base;
+      if (total <= 1) return base;
+      return showHint ? `${base} · 层 ${idx + 1}/${total} (Tab 切换)` : `${base} · 层 ${idx + 1}/${total}`;
     }
 
     function cycleCommentLayer(delta = 1) {
@@ -3173,8 +5864,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const el = pendingPinDraft._layers[pendingPinDraft._layerIdx];
         pendingPinDraft._el = el;
         pendingPinDraft.targetSummary = describeTarget(el, pendingPinDraft._phone);
-        document.getElementById('cp-target').textContent =
-          `${formatLayerLabel(el, pendingPinDraft._phone, pendingPinDraft._layerIdx, total)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`;
+        const cpTarget = document.getElementById('cp-target');
+        const nextLabel = `${formatLayerLabel(el, pendingPinDraft._phone, pendingPinDraft._layerIdx, total, false)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`;
+        cpTarget.textContent = nextLabel;
+        cpTarget.title = nextLabel;
         syncDraftHoverBox();
         return true;
       }
@@ -3342,18 +6035,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (input) {
         input.placeholder = isBranch
           ? (isPatchScope
-              ? (sendNow ? '只衍生这一小块模块的对比版，Enter 立即发送' : '只衍生这一小块模块的对比版，Enter 暂存待发')
-              : (sendNow ? '描述整版对比方向，Enter 立即衍生' : '描述整版对比方向，Enter 暂存待发'))
-          : (sendNow ? '输入修改意见，Enter 立即发给 AI（Shift+Enter 换行）' : '输入修改意见，Enter 暂存待发（攒完点抽屉「发给 AI」）');
+              ? '描述局部修改方向（Shift+Enter 换行）'
+              : '描述整版对比方向（Shift+Enter 换行）')
+          : '输入修改意见（Shift+Enter 换行）';
       }
       if (hint) {
         if (isBranch) {
           hint.textContent = SERVER_CFG.enabled
-            ? `${layerPrefix}${isPatchScope ? `生成 ${cpBranchCount} 张局部碎片（可预览+合并）` : `保留原稿，生成 ${cpBranchCount} 整版并连血缘`}${sendNow ? ' · 立即唤醒 AI' : ' · 暂存后统一发给 AI'}`
+            ? `${layerPrefix}${isPatchScope ? `生成 ${cpBranchCount} 张局部碎片（可预览合并）` : `保留原稿，生成 ${cpBranchCount} 整版并连血缘`}`
             : `标记衍生 ${cpBranchCount} 版${isPatchScope ? '（局部碎片）' : '（整版）'}`;
         } else {
           hint.textContent = SERVER_CFG.enabled
-            ? (sendNow ? `${layerPrefix}Enter 直发并唤醒 AI` : `${layerPrefix}Enter 暂存批注，攒完在抽屉点「发给 AI」`)
+            ? (sendNow ? `${layerPrefix}Enter 直发并唤醒 AI` : `${layerPrefix}Enter 暂存，攒完在抽屉点「发给 AI」`)
             : `${layerPrefix}Enter 保存到本地（可复制 Markdown）`;
         }
       }
@@ -3362,6 +6055,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           ? (SERVER_CFG.enabled ? (sendNow ? '衍生发送' : '暂存衍生') : '保存衍生')
           : (SERVER_CFG.enabled ? (sendNow ? '发给 AI' : '暂存批注') : '保存');
       }
+      clampCommentPopover();
+    }
+
+    function clampCommentPopover() {
+      const pop = document.getElementById('comment-popover');
+      if (!pop || !pop.classList.contains('open')) return;
+      const pw = pop.offsetWidth || 380;
+      const ph = pop.offsetHeight || 260;
+      const curLeft = parseFloat(pop.style.left);
+      const curTop = parseFloat(pop.style.top);
+      const maxLeft = Math.max(12, window.innerWidth - pw - 12);
+      const maxTop = Math.max(72, window.innerHeight - ph - 12);
+      if (Number.isFinite(curLeft)) pop.style.left = Math.min(maxLeft, Math.max(12, curLeft)) + 'px';
+      if (Number.isFinite(curTop)) pop.style.top = Math.min(maxTop, Math.max(72, curTop)) + 'px';
     }
 
     function setCommentMode(mode) {
@@ -3417,23 +6124,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       cpBranchCount = Number(extras.branchCount) === 2 ? 2 : 3;
       cpBranchScope = extras.branchScope === 'full' ? 'full' : (extras.wholeCard ? 'full' : 'patch');
       const pop = document.getElementById('comment-popover');
-      document.getElementById('cp-title').textContent = extras.wholeCard
+      const cpTitleEl = document.getElementById('cp-title');
+      const titleLabel = extras.wholeCard
         ? `衍生新方案 · ${variants[idx].label}`
         : `${extras.region ? '区域批注' : '新增批注'} · ${variants[idx].label}`;
+      cpTitleEl.textContent = titleLabel;
+      cpTitleEl.title = titleLabel;
       const subLabel = extras.wholeCard
         ? '整张画板 · 保留原稿并衍生对比稿（自动连血缘）'
         : (extras.region
             ? `${targetSummary} (${extras.region.wPct}%×${extras.region.hPct}%)`
             : (pendingPinDraft._layers.length > 1
-                ? `${formatLayerLabel(pendingPinDraft._el, phone, pendingPinDraft._layerIdx, pendingPinDraft._layers.length)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`
+                ? `${formatLayerLabel(pendingPinDraft._el, phone, pendingPinDraft._layerIdx, pendingPinDraft._layers.length, false)} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`
                 : `${targetSummary} (${pendingPinDraft.xPct}%, ${pendingPinDraft.yPct}%)`));
-      document.getElementById('cp-target').textContent = subLabel;
+      const cpTargetEl = document.getElementById('cp-target');
+      cpTargetEl.textContent = subLabel;
+      cpTargetEl.title = subLabel;
       syncCommentModeUI();
       const input = document.getElementById('cp-input');
       input.value = '';
-      pop.style.left = Math.min(window.innerWidth - 336, Math.max(12, clientX + 14)) + 'px';
-      pop.style.top = Math.min(window.innerHeight - 252, Math.max(72, clientY - 12)) + 'px';
+      pop.style.left = (clientX + 14) + 'px';
+      pop.style.top = (clientY - 12) + 'px';
       pop.classList.add('open');
+      clampCommentPopover();
       renderDraftVisuals();
       if (extras.region || extras.wholeCard) hideCommentHover();
       else syncDraftHoverBox();
@@ -3465,7 +6178,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         return;
       }
       if (pendingPinDraft || spaceDown) return;
-      const inChrome = e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .pin');
+      const inChrome = e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .tool-dock, .nav-panel, .nav-edge-zone, .minimap, .more-menu, .ab-hover-bar, .ab-menu, .pin');
       const phone = !inChrome && e.target.closest && e.target.closest('.phone');
       if (!phone) {
         hoverPhone = null;
@@ -3496,7 +6209,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     document.addEventListener('pointerdown', (e) => {
       if (toolMode !== 'comment' || e.button !== 0 || spaceDown) return;
-      if (e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .pin')) return;
+      if (e.target.closest && e.target.closest('.topbar, .drawer, .popover, .zoom-dock, .tool-dock, .nav-panel, .nav-edge-zone, .minimap, .more-menu, .ab-hover-bar, .ab-menu, .pin')) return;
       const phone = e.target.closest && e.target.closest('.phone');
       if (!phone) return;
       e.preventDefault();
@@ -3554,12 +6267,24 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }, true);
 
     document.addEventListener('click', (e) => {
+      const moreMenu = document.getElementById('more-menu');
+      if (moreMenu && moreMenu.classList.contains('open')) {
+        if (!(e.target.closest && e.target.closest('.more-wrap'))) {
+          closeMoreMenu();
+        } else if (openMoreAccordion && !(e.target.closest && e.target.closest('.more-filter-wrap'))) {
+          openMoreAccordion = '';
+          syncMoreAccordionUI();
+        }
+      }
+      if (openAbMenuIdx >= 0 && !(e.target.closest && e.target.closest('.ab-more-wrap'))) {
+        closeAbMenu();
+      }
       const menu = document.getElementById('pin-cluster-menu');
       if (menu && menu.classList.contains('open') && !(e.target.closest && e.target.closest('#pin-cluster-menu, .pin-cluster'))) {
         closePinClusterMenu();
       }
       if (toolMode !== 'comment') return;
-      if (e.target.closest && e.target.closest('.pin, .pin-cluster, .pin-rail-dot, #pin-cluster-menu, .popover, .drawer, .topbar, .zoom-dock')) return;
+      if (e.target.closest && e.target.closest('.pin, .pin-cluster, .pin-rail-dot, #pin-cluster-menu, .popover, .drawer, .topbar, .zoom-dock, .tool-dock, .nav-panel, .nav-edge-zone, .minimap, .more-menu, .ab-hover-bar, .ab-menu')) return;
       const phone = e.target.closest && e.target.closest('.phone');
       if (!phone) return;
       e.preventDefault();
@@ -3830,7 +6555,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.body.classList.toggle('pins-rail', pinLayout === 'rail');
       const vb = document.getElementById('pins-vis-btn');
       if (vb) {
-        vb.textContent = pinsVisible ? '隐钉' : '显钉';
+        vb.textContent = pinsVisible ? '隐藏画板图钉 (H)' : '显示画板图钉 (H)';
         vb.classList.toggle('pins-off', !pinsVisible);
         vb.title = pinsVisible ? '隐藏画板上的图钉 (H)' : '显示画板上的图钉 (H)';
       }
@@ -4114,6 +6839,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           ? '正在推送批注，请稍候'
           : (queuedCount > 0 ? `打包发送全部 ${queuedCount} 条待发批注给 AI` : '暂无待发批注');
       }
+      if (typeof renderNavPanel === 'function') renderNavPanel();
       const cleanBtn = document.getElementById('clean-resolved-btn');
       if (cleanBtn) {
         cleanBtn.disabled = resolvedCount === 0;
@@ -4496,10 +7222,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         renderPins(); renderComments();
       }
       if (st.meta && typeof st.meta === 'object') {
+        const prevMeta = variantMeta || {};
         variantMeta = st.meta;
-        variants.forEach((_, idx) => { applyDecisionClass(idx); renderArtboardBar(idx); });
-        applyFilters();
-        renderLineageEdges();
+        let anyMetaChanged = false;
+        let anyBarMetaChanged = false;
+        variants.forEach((v, idx) => {
+          const pm = prevMeta[v.key] || null;
+          const nm = variantMeta[v.key] || null;
+          if (JSON.stringify(pm) !== JSON.stringify(nm)) {
+            anyMetaChanged = true;
+            const barChanged = !pm || !nm || pm.decision !== nm.decision || pm.parent !== nm.parent || pm.group !== nm.group || pm.note !== nm.note;
+            if (barChanged) {
+              anyBarMetaChanged = true;
+              applyDecisionClass(idx);
+              renderArtboardBar(idx);
+            }
+          }
+        });
+        if (anyMetaChanged || Object.keys(prevMeta).length !== Object.keys(variantMeta).length) {
+          if (anyBarMetaChanged) applyFilters();
+          renderLineageEdges();
+        }
       }
     }
 
@@ -4531,8 +7274,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       setInterval(async () => {
         try {
-          const st = await fetch('/api/state?t=' + Date.now()).then(r => r.json());
-          if (!st || !st.version || st.version === serverVersion) return;
+          const st = await fetch('/api/state?since=' + encodeURIComponent(serverVersion) + '&t=' + Date.now()).then(r => r.json());
+          if (!st || st.unchanged || !st.version || st.version === serverVersion) return;
           serverVersion = st.version;
           applyServerSnapshot(st, st.revision);
           if (typeof st.trashCount === 'number') updateTrashBadge(st.trashCount);
@@ -4598,6 +7341,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               let anyUpdated = false;
               st.variants.forEach((sv, idx) => {
                 if (!variants[idx]) return;
+                const prevReportJson = JSON.stringify(variants[idx].report || null);
+                const prevGroup = variants[idx].group || '';
                 variants[idx].report = sv.report;
                 variants[idx].sha = sv.sha || '';
                 variants[idx].group = sv.group || '';
@@ -4614,7 +7359,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     if (focusIdx === idx) replayFocus();
                     anyUpdated = true;
                   }
-                } else {
+                } else if (prevReportJson !== JSON.stringify(sv.report || null) || prevGroup !== (sv.group || '')) {
                   renderArtboardBar(idx);
                 }
               });
@@ -4633,13 +7378,132 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }, 1200);
     }
 
+    /* ---------- Custom Tooltip ---------- */
+    function bindTooltips() {
+      const tipEl = document.getElementById('wx-tip');
+      if (!tipEl) return;
+      let activeEl = null;
+      let showTimer = 0;
+      let lastHideAt = 0;
+
+      function promoteTitle(el) {
+        if (!el || el.nodeType !== 1 || el.tagName.toUpperCase() === 'TITLE') return '';
+        if (el.hasAttribute('title')) {
+          const t = (el.getAttribute('title') || '').trim();
+          el.removeAttribute('title');
+          if (t) {
+            el.setAttribute('data-tip', t);
+            if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', t);
+          } else {
+            el.removeAttribute('data-tip');
+          }
+          return t;
+        }
+        return (el.getAttribute('data-tip') || '').trim();
+      }
+
+      function findTipTarget(node) {
+        let cur = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+          if (cur.tagName && cur.tagName.toUpperCase() !== 'TITLE' && (cur.hasAttribute('title') || cur.hasAttribute('data-tip'))) {
+            const txt = promoteTitle(cur);
+            if (txt) return cur;
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      }
+
+      function positionTip(el) {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width && !rect.height) return false;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const gap = 8;
+        const tw = tipEl.offsetWidth;
+        const th = tipEl.offsetHeight;
+        let x = rect.left + (rect.width - tw) / 2;
+        x = Math.max(8, Math.min(vw - tw - 8, x));
+        let y = rect.top - th - gap;
+        if (y < 8) {
+          y = rect.bottom + gap;
+          if (y + th > vh - 8) y = Math.max(8, vh - th - 8);
+        }
+        tipEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+        return true;
+      }
+
+      function showTip(el) {
+        if (!el || !el.isConnected || document.body.classList.contains('is-zooming')) return;
+        const text = promoteTitle(el);
+        if (!text) return;
+        tipEl.textContent = text;
+        tipEl.setAttribute('aria-hidden', 'false');
+        tipEl.style.transform = 'translate3d(-9999px, -9999px, 0)';
+        if (!positionTip(el)) return;
+        tipEl.classList.add('show');
+      }
+
+      function hideTip(immediate) {
+        if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
+        if (tipEl.classList.contains('show')) lastHideAt = Date.now();
+        activeEl = null;
+        tipEl.classList.remove('show');
+        tipEl.setAttribute('aria-hidden', 'true');
+        if (immediate) tipEl.style.transform = 'translate3d(-9999px, -9999px, 0)';
+      }
+
+      document.addEventListener('pointerover', e => {
+        if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+        const target = findTipTarget(e.target);
+        if (!target) {
+          if (activeEl) hideTip(false);
+          return;
+        }
+        if (target === activeEl) return;
+        if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
+        activeEl = target;
+        const delay = (tipEl.classList.contains('show') || (Date.now() - lastHideAt < 500)) ? 60 : 260;
+        showTimer = setTimeout(() => {
+          showTimer = 0;
+          if (activeEl === target) showTip(target);
+        }, delay);
+      }, { passive: true });
+
+      document.addEventListener('pointerout', e => {
+        if (!activeEl) return;
+        if (e.relatedTarget && activeEl.contains(e.relatedTarget)) return;
+        const next = findTipTarget(e.relatedTarget);
+        if (next === activeEl) return;
+        hideTip(false);
+      }, { passive: true });
+
+      document.addEventListener('pointerdown', () => hideTip(true), { passive: true });
+      document.addEventListener('wheel', () => hideTip(true), { passive: true });
+      document.addEventListener('scroll', () => hideTip(true), { passive: true, capture: true });
+      document.addEventListener('keydown', () => hideTip(true), { passive: true });
+      window.addEventListener('blur', () => hideTip(true));
+      window.addEventListener('resize', () => hideTip(true));
+    }
+
     /* ---------- Boot ---------- */
     const prefs = loadJson(PREFS_KEY, {});
     autoAvoidOverlap = prefs.autoAvoidOverlap !== false;
     pinsVisible = prefs.pinsVisible !== false;
     showResolvedPins = prefs.showResolvedPins === true;
+    smilPlayAll = prefs.smilPlayAll === true;
+    compareSync = prefs.compareSync === true;
+    compareKeys = Array.isArray(prefs.compareKeys) ? prefs.compareKeys.filter(k => typeof k === 'string') : [];
     pinLayout = prefs.pinLayout === 'rail' ? 'rail' : 'dots';
     syncPinPrefsUI();
+    syncSmilModeUI();
+    if (typeof prefs.navOpen === 'boolean') navOpen = prefs.navOpen;
+    if (typeof prefs.minimapOpen === 'boolean') minimapOpen = prefs.minimapOpen;
+    if (typeof prefs.minimapAutoFit === 'boolean') minimapAutoFit = prefs.minimapAutoFit;
+    applyNavPanelUI(false);
+    bindNavEdgePeek();
+    applyMinimapUI(false);
+    bindMinimapEvents();
     setViewport(prefs.viewport || 375);
     applyDark(Boolean(prefs.dark));
     applyAvoidOverlap(autoAvoidOverlap, false);
@@ -4674,9 +7538,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       applyCamera();
     } else {
       if (variants.some(v => isPatchVariant(v))) autoArrange(true);
-      else fitAll();
+      else fitAll(false);
     }
     syncOverlapUI();
+    syncCompareUI();
+    renderNavPanel();
+    layoutMinimap();
+    bindTooltips();
+    document.addEventListener('visibilitychange', () => syncArtboardSmil());
+    window.addEventListener('resize', () => { drawMinimap(); scheduleSmilViewportSync(); });
     initServerAndPoll();
   </script>
 </body>
@@ -5383,11 +8253,16 @@ def serve_canvas(
                 return
 
             if parsed.path == "/api/state":
+                qs = urllib.parse.parse_qs(parsed.query)
+                since = (qs.get("since") or [""])[0]
                 with lock:
                     paths_now, groups_now = scan_now()
+                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+                    if since and since == ver:
+                        self._send_json({"ok": True, "unchanged": True, "version": ver})
+                        return
                     st = _load_state(state_path, comments_path)
                     trash_items = _load_trash_manifest(trash_root)
-                    ver = _compute_version(paths_now, comments_path, state_path, trash_root)
                     variants, max_dur = get_cached_state(paths_now, groups_now, ver)
                 self._send_json(
                     {

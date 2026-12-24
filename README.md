@@ -16,7 +16,10 @@
   <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.4.0 architecture: patch card branching with SHA conflict check and .bak splicing on the left, draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right, and core canvas controls along the bottom">
 </p>
 
-- **无限画布 + 零刷新热协作**：支持平移/缩放（缩放期间自动暂停 SMIL 与毛玻璃防止闪烁）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`375 / 393 / 677px` 宽度切换、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
+- **无限画布 + 零刷新热协作**：支持平滑平移/缩放（`Shift+0` 回到 `100%`、`Shift+1` 适应全部、`Shift+2` 定位选中）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`375 / 393 / 677px` 宽度切换、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
+- **左大纲、小地图与四向血缘连线**：左侧画板大纲支持收起后边缘悬停弹出；右下角小地图实时同步选中框并支持单击直跳对应画板；血缘连线按相对位置四向自动切口（可跨卡拱顶避让），配固定尺寸开放箭羽与底层 Halo，深浅色均清晰。
+- **同步对比模式（`M`）**：在大纲勾选 2 张以上方案（点 `比`）或从卡片 `⋯` 菜单加入对比，即可在视口内同步播放 SMIL 动画、共享时间轴拖拽、在浏览模式下镜像 `begin="click"` 点击交互，并支持一键 `居中` 与 `重播` 重置初始态。
+- **低开销渲染与精修 HUD**：移除高耗 `backdrop-filter` 改用随深浅色切换的实色微透 HUD，默认按需播放 SMIL（仅选中/悬停/对比且在视口内的画板播放），配合 `/api/state?since=<ver>` 增量轮询大幅降低闲置 CPU 与轮询体积；卡片顶部为单行悬停工具栏与内嵌血缘选择器，搭配全局自定义 tooltip。
 - **局部 Patch 分支与安全合并**：对单个 `<svg>`/`<section>` 衍生对比时，只生成轻量的 `<!-- wxsvg-patch -->` 片段卡片（附虚线血缘连线）；点击「套用到原稿」可零写盘临时预览整体配色，点击「采纳并合并」自动校验 `targetSha`、备份 `.bak`、字节级替换并归档同组废案至 `.wxsvg_trash/`（支持恢复与彻底清理）。
 - **草稿批量批注 + 双通道 AI 唤醒**：钉批注默认暂存为 **`待发`（琥珀色图钉）**，可攒齐多条后点抽屉 **`发给 AI (N)`** 打包成一条唤醒消息，也支持勾选 `立即发给 AI` 直推；发送期间按钮锁定为 `发送中…` 防止重复推送。
   - **Antigravity 环境**：自动探测 `ANTIGRAVITY_CONVERSATION_ID` 与 `agentapi`（兼容 `language_server agentapi` 子命令），零轮询直推当前会话。

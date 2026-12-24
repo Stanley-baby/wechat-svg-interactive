@@ -17,7 +17,11 @@ python3 scripts/build_preview.py variant-a.html variant-b.html \
 Add `--full-article` for complete articles (hides top/bottom placeholder prose).
 
 Features built into the single HTML file:
-- **Infinite canvas**: drag blank space (or `Space` + drag / middle / right mouse) to pan; wheel / pinch to zoom around cursor; drag any artboard header to arrange freely; double-click header to focus; layout persists in `localStorage`.
+- **Infinite canvas & navigation**: drag blank space (or `Space` + drag / middle / right mouse) to pan; wheel / pinch to zoom around cursor; `Shift+0` (`100%`), `Shift+1` (fit all), `Shift+2` (focus selected); drag any artboard header to arrange freely; double-click title area to focus; layout persists in `localStorage`.
+  - **Outline navigator & minimap**: collapsible left outline drawer peeks out on left-edge hover (`nav-edge-zone`) and pins/collapses cleanly; minimap highlights the selected card in place, clamps the viewport frame with concentric corners, and clicks jump straight to that artboard (`drag` pans without changing selection).
+  - **Synced compare mode (`M`)**: pick 2+ cards via `比` in the outline (or card `⋯` menu) to auto-enable compare mode (falls back to viewport-visible cards if fewer than 2 are selected). Shares the SMIL scrub clock, mirrors `begin="click"` clicks across compared artboards with a visual ripple, and provides `居中` / `重播` (resets click states from `0s`) controls in the top pill.
+  - **HUD, performance & tooltips**: theme-aware light/dark solid translucent bars (zero `backdrop-filter` blur), single-row artboard hover bar (segmented decision, primary copy/merge action, inline accordion lineage selector), global `#wx-tip` tooltips, and on-demand SMIL playback (`动画: 仅选中/悬停 (省电)` by default, paused outside viewport or during zoom).
+  - **Lineage connectors**: four-way auto-routed Bezier curves (side-by-side, top/bottom, and arching over intervening cards) with fixed-size open chevrons (`#wx-arrow` / `#wx-arrow-patch`), hollow source rings, and canvas-colored halos for clear separation in light and dark modes.
 - **Viewports & Dark Mode**: `375 / 393 / 677px`, dark-mode contrast toggle, collapsible SMIL timeline scrubber, replay all.
 - **Inline edits (`E` / 改字换图)**:
   - Double-click text or SVG `<text>`/`<tspan>` to edit while preserving surrounding styles and SVG attributes.
@@ -28,7 +32,7 @@ Features built into the single HTML file:
 
 ## 2. Live Collaboration, Draft Batching & AI Wake Bridge (`--serve`)
 
-Start the local server (stdlib `ThreadingHTTPServer`, bound to `127.0.0.1` only):
+Start the local server (stdlib `ThreadingHTTPServer`, bound to `127.0.0.1` only; browser polls `/api/state?since=<ver>` for lightweight incremental updates):
 
 ```bash
 python3 scripts/build_preview.py variant-a.html variant-b.html \
