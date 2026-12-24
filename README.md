@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive v0.4.0: zero-cost WeChat Official Account SVG/HTML interactive workbench with iSVG reference alignment, whitelist validation, infinite live canvas, patch branching, and draft pin batching">
+  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive v0.5.0: zero-cost WeChat Official Account SVG/HTML interactive workbench with iSVG reference alignment, whitelist validation, infinite live canvas, synced compare mode, patch branching, and draft pin batching">
 </p>
 
 <p align="center">
-  <code>v0.4.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Safe</code> · <code>Python Stdlib Only</code>
+  <code>v0.5.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Safe</code> · <code>Python Stdlib Only</code>
 </p>
 
 面向 **微信公众号推文** 的零成本 SVG / HTML 交互排版 Agent Skill。先用高定品牌案例（iSVG 灵感库）对齐视觉与交互预期，产出 **100% 符合微信白名单** 的互动模块与多屏长卷，再通过内置 **无限自由画布工作台** 完成 `375px` 预览、双击改字换图、局部 Patch 分支合并、草稿批量批注与一键 AI 唤醒。
 
 ---
 
-## v0.4.0 自由画布工作台
+## v0.5.0 自由画布工作台
 
 <p align="center">
-  <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.4.0 architecture: patch card branching with SHA conflict check and .bak splicing on the left, draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right, and core canvas controls along the bottom">
+  <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.5.0 architecture: patch card branching with four-way lineage edges, SHA conflict check, and .bak splicing on the left; draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right; outline peek, minimap sync, compare mode, on-demand SMIL playback, and incremental polling along the bottom">
 </p>
 
 - **无限画布 + 零刷新热协作**：支持平滑平移/缩放（`Shift+0` 回到 `100%`、`Shift+1` 适应全部、`Shift+2` 定位选中）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`375 / 393 / 677px` 宽度切换、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
@@ -117,7 +117,7 @@ python3 scripts/build_preview.py --resolve <comment_id> --reply "已修改并通
 ```text
 wechat-svg-interactive/
 ├── SKILL.md                        # Skill 路由入口与核心执行协议
-├── manifest.json                   # 元数据与平台适配声明 (v0.4.0)
+├── manifest.json                   # 元数据与平台适配声明 (v0.5.0)
 ├── assets/readme/                  # Soft-Tech 纯矢量 README 视觉系统
 │   ├── hero.svg                    # 主视觉 + 画布/Patch/批注微缩实景
 │   ├── canvas.svg                  # 自由画布 Patch 合并与双通道唤醒架构
