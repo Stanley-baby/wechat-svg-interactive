@@ -1,22 +1,24 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive v0.5.0: zero-cost WeChat Official Account SVG/HTML interactive workbench with iSVG reference alignment, whitelist validation, infinite live canvas, synced compare mode, patch branching, and draft pin batching">
+  <img src="./assets/readme/hero.svg" width="100%" alt="wechat-svg-interactive v0.6.0: zero-cost WeChat Official Account SVG/HTML interactive workbench with iSVG reference alignment, whitelist validation, infinite live canvas, real-device focus presets, LAN QR preview, synced compare mode, patch branching, and draft pin batching">
 </p>
 
 <p align="center">
-  <code>v0.5.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Safe</code> · <code>Python Stdlib Only</code>
+  <code>v0.6.0</code> · <code>MIT License</code> · <code>Zero JS</code> · <code>Zero Paid Editor</code> · <code>WeChat Safe</code> · <code>Python Stdlib Only</code>
 </p>
 
 面向 **微信公众号推文** 的零成本 SVG / HTML 交互排版 Agent Skill。先用高定品牌案例（iSVG 灵感库）对齐视觉与交互预期，产出 **100% 符合微信白名单** 的互动模块与多屏长卷，再通过内置 **无限自由画布工作台** 完成 `375px` 预览、双击改字换图、局部 Patch 分支合并、草稿批量批注与一键 AI 唤醒。
 
 ---
 
-## v0.5.0 自由画布工作台
+## v0.6.0 自由画布工作台
 
 <p align="center">
-  <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.5.0 architecture: patch card branching with four-way lineage edges, SHA conflict check, and .bak splicing on the left; draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right; outline peek, minimap sync, compare mode, on-demand SMIL playback, and incremental polling along the bottom">
+  <img src="./assets/readme/canvas.svg" width="100%" alt="Live Canvas v0.6.0 architecture: patch card branching with four-way lineage edges, SHA conflict check, and .bak splicing on the left; draft-and-batch pin comments with agentapi direct wake or --wait-comment fallback on the right; outline peek, minimap sync, compare mode, real-device focus presets, fold guides, and on-demand LAN QR preview along the bottom">
 </p>
 
-- **无限画布 + 零刷新热协作**：支持平滑平移/缩放（`Shift+0` 回到 `100%`、`Shift+1` 适应全部、`Shift+2` 定位选中）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`375 / 393 / 677px` 宽度切换、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
+- **无限画布 + 零刷新热协作**：支持平滑平移/缩放（`Shift+0` 回到 `100%`、`Shift+1` 适应全部、`Shift+2` 定位选中；视口使用 `overflow: clip` 杜绝滚动裁切）、多画板自由拖排、目录热发现与 `.bak` 备份回写；`320 / 375 / 390 / 430 / 677px` 宽度切换（切宽保持当前缩放不误跳全图）、深色模式对比度预览与 SMIL 时间轴拖拽一应俱全。
+- **逐张看真机整屏框 + 参考线与占比**：内置 6 档机型预设（`SE1 320×568`、`SE2/3 375×667`、`X/mini 375×812`、`12/13/14 390×844`、`Pro Max 430×932`、`PC 677`），模拟固定上下栏并随滚动收起标题栏（标注参考估算值）；支持独立开关 `上下栏`、`留白 16px / 通栏 0px`、`适屏` 与 `一屏参考线 (G)`（悬停顶层模块实时显示像素高与一屏占比，超 `100%` 提示）。`.phone` 边框改为 `box-shadow` 不占布局宽度，`375px` 下正文精确净宽 `343px`。
+- **按需局域网 QR 扫码真机实测**：点击「真机实测」按需启动独立的只读临时局域网服务（绑定 `0.0.0.0:0` 与随机 token，写接口始终仅限 `127.0.0.1`），纯 Python 标准库生成 QR Code SVG；手机扫码打开后实时回传 `window.innerWidth × innerHeight`、`safe-area-inset-top/bottom`、`devicePixelRatio` 与 `MicroMessenger` 标识，停止共享或闲置超时自动关闭。
 - **左大纲、小地图与四向血缘连线**：左侧画板大纲支持收起后边缘悬停弹出；右下角小地图实时同步选中框并支持单击直跳对应画板；血缘连线按相对位置四向自动切口（可跨卡拱顶避让），配固定尺寸开放箭羽与底层 Halo，深浅色均清晰。
 - **同步对比模式（`M`）**：在大纲勾选 2 张以上方案（点 `比`）或从卡片 `⋯` 菜单加入对比，即可在视口内同步播放 SMIL 动画、共享时间轴拖拽、在浏览模式下镜像 `begin="click"` 点击交互，并支持一键 `居中` 与 `重播` 重置初始态。
 - **低开销渲染与精修 HUD**：移除高耗 `backdrop-filter` 改用随深浅色切换的实色微透 HUD，默认按需播放 SMIL（仅选中/悬停/对比且在视口内的画板播放），配合 `/api/state?since=<ver>` 增量轮询大幅降低闲置 CPU 与轮询体积；卡片顶部为单行悬停工具栏与内嵌血缘选择器，搭配全局自定义 tooltip。
@@ -117,7 +119,7 @@ python3 scripts/build_preview.py --resolve <comment_id> --reply "已修改并通
 ```text
 wechat-svg-interactive/
 ├── SKILL.md                        # Skill 路由入口与核心执行协议
-├── manifest.json                   # 元数据与平台适配声明 (v0.5.0)
+├── manifest.json                   # 元数据与平台适配声明 (v0.6.0)
 ├── assets/readme/                  # Soft-Tech 纯矢量 README 视觉系统
 │   ├── hero.svg                    # 主视觉 + 画布/Patch/批注微缩实景
 │   ├── canvas.svg                  # 自由画布 Patch 合并与双通道唤醒架构

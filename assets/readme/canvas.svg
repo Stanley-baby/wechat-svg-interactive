@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="450" viewBox="0 0 1200 450" role="img" aria-labelledby="cv-title cv-desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="504" viewBox="0 0 1200 504" role="img" aria-labelledby="cv-title cv-desc">
   <title id="cv-title">Live Canvas Free Workbench Architecture</title>
-  <desc id="cv-desc">Diagram of the v0.5.0 free canvas workbench showing patch card branching with four-way lineage connectors and safe SHA merge on the left, draft-and-batch pin comments with dual AI wakeup transport on the right, core editing controls, and v0.5.0 navigation, compare mode, performance, and incremental polling upgrades along the bottom.</desc>
+  <desc id="cv-desc">Diagram of the v0.6.0 free canvas workbench showing patch card branching with four-way lineage connectors and safe SHA merge on the left, draft-and-batch pin comments with dual AI wakeup transport on the right, core editing controls, navigation, compare mode, performance, and v0.6.0 real-device focus presets, fold guides, exact 343px width calibration, and LAN QR preview along the bottom.</desc>
 
   <defs>
     <pattern id="cv-dots" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -16,16 +16,16 @@
     </radialGradient>
   </defs>
 
-  <rect x="0" y="0" width="1200" height="450" rx="24" fill="#090C12"/>
-  <rect x="0" y="0" width="1200" height="450" rx="24" fill="url(#cv-dots)"/>
-  <rect x="0" y="0" width="1200" height="450" rx="24" fill="url(#cv-glow)"/>
-  <rect x="0" y="0" width="1200" height="450" rx="24" fill="url(#cv-glow-r)"/>
-  <rect x="1" y="1" width="1198" height="448" rx="23" fill="none" stroke="#1E2738" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1200" height="504" rx="24" fill="#090C12"/>
+  <rect x="0" y="0" width="1200" height="504" rx="24" fill="url(#cv-dots)"/>
+  <rect x="0" y="0" width="1200" height="504" rx="24" fill="url(#cv-glow)"/>
+  <rect x="0" y="0" width="1200" height="504" rx="24" fill="url(#cv-glow-r)"/>
+  <rect x="1" y="1" width="1198" height="502" rx="23" fill="none" stroke="#1E2738" stroke-width="1.5"/>
 
   <!-- Header -->
   <circle cx="56" cy="46" r="5.5" fill="#818CF8"/>
   <text x="72" y="53" font-size="22" font-weight="700" fill="#F1F5F9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC',sans-serif">自由画布工作台 · 局部 Patch 合并与批注直推桥</text>
-  <text x="1148" y="52" text-anchor="end" font-size="16" font-weight="600" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">LIVE CANVAS v0.5</text>
+  <text x="1148" y="52" text-anchor="end" font-size="16" font-weight="600" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">LIVE CANVAS v0.6</text>
 
   <!-- Left Panel: Patch Branching & Safe Merge -->
   <g transform="translate(48 80)">
@@ -116,7 +116,7 @@
   <!-- Bottom Feature Telemetry Strip -->
   <g transform="translate(48 322)">
     <rect x="0" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
-    <text x="106" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">375 / 393 / 677px</text>
+    <text x="106" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">320~677px · 343净宽</text>
 
     <rect x="223" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
     <text x="329" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">双击改字 · 拖图预览</text>
@@ -147,5 +147,23 @@
 
     <rect x="892" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
     <text x="998" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">?since= 增量轮询</text>
+  </g>
+
+  <!-- v0.6.0 Real-Device Focus Preview & LAN QR Strip -->
+  <g transform="translate(48 434)">
+    <rect x="0" y="0" width="212" height="44" rx="10" fill="#0F1B18" stroke="#34D399" stroke-width="1" stroke-opacity="0.58"/>
+    <text x="106" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#6EE7B7" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">逐张看真机整屏框</text>
+
+    <rect x="223" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="329" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">6档机型 · 上下栏</text>
+
+    <rect x="446" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="552" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">参考线 (G) · 占比</text>
+
+    <rect x="669" y="0" width="212" height="44" rx="10" fill="#101622" stroke="#1E293B" stroke-width="1"/>
+    <text x="775" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">留白 16px / 通栏 0</text>
+
+    <rect x="892" y="0" width="212" height="44" rx="10" fill="#0D1C2C" stroke="#38BDF8" stroke-width="1" stroke-opacity="0.58"/>
+    <text x="998" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#7DD3FC" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">局域网 QR 扫码实测</text>
   </g>
 </svg>

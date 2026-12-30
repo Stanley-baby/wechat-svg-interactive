@@ -27,6 +27,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -101,6 +102,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --pin-draft: #D98A1C;
     --pin-done: #2D8A5E;
     --shadow: 0 18px 46px rgba(0, 0, 0, 0.14);
+    --article-pad-x: 16px;
   }
   body.dark {
     --canvas-bg: #111110;
@@ -392,7 +394,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   #canvas-viewport {
     position: fixed;
     inset: 0;
-    overflow: hidden;
+    overflow: clip;
     background-color: var(--canvas-bg);
     background-image: radial-gradient(var(--canvas-dot) 1.15px, transparent 1.15px);
     background-size: 24px 24px;
@@ -945,25 +947,44 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .focus-overlay.open { display: flex; }
   .focus-head {
     width: 100%;
-    padding: 12px 18px;
+    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: #F5F1E8;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(18, 18, 17, 0.98);
+    flex-shrink: 0;
+  }
+  .focus-head-row {
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    color: #F5F1E8;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
     flex-wrap: wrap;
+  }
+  .focus-head-sub {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
   .focus-head-left, .focus-head-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
   }
   .focus-head .btn {
     border-color: rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.09);
     color: #F5F1E8;
+    padding: 4px 9px;
   }
   .focus-head .btn:hover { background: rgba(255, 255, 255, 0.18); }
   .focus-head .btn.active, .focus-head .btn.primary {
@@ -971,18 +992,520 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-color: var(--accent);
     color: #FFF;
   }
+  .focus-head .btn.is-on {
+    background: rgba(45, 138, 94, 0.28);
+    border-color: rgba(125, 226, 198, 0.52);
+    color: #B7F4DD;
+  }
+  .focus-head .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .focus-seg {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .focus-seg button {
+    border: none;
+    background: transparent;
+    color: #CFC8BC;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .focus-seg button:hover {
+    color: #FFF;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .focus-seg button.active {
+    background: var(--accent);
+    color: #FFF;
+    font-weight: 600;
+  }
+  .focus-metrics {
+    font-size: 11px;
+    color: #C7C0B4;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .focus-metrics .est-tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #DED8CE;
+  }
   .focus-body {
     flex: 1;
     width: 100%;
-    overflow-y: auto;
-    padding: 20px 14px 42px;
+    overflow: auto;
+    padding: 18px 16px 36px;
     display: flex;
     justify-content: center;
     align-items: flex-start;
+    color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
   }
+  .focus-body::-webkit-scrollbar { width: 10px; height: 10px; }
+  .focus-body::-webkit-scrollbar-track { background: transparent; }
+  .focus-body::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.22);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  .focus-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.36); }
+  .focus-body::-webkit-scrollbar-corner { background: transparent; }
   .focus-phone-wrap {
     width: var(--vp-width, 375px);
     max-width: 100%;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .focus-phone-wrap.is-fit-scale {
+    transform-origin: top center;
+  }
+  .focus-scale-shell {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+  }
+  #focus-phone.has-wx-chrome {
+    display: flex;
+    flex-direction: column;
+    border-radius: 38px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 0 8px #1B1B1D, 0 24px 64px rgba(0, 0, 0, 0.6);
+  }
+  #focus-phone.has-wx-chrome.is-classic-se {
+    border-radius: 18px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 0 6px #1B1B1D, 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  .wx-sim-top {
+    display: none;
+    flex-direction: column;
+    background: var(--phone-bg);
+    color: var(--article-fg);
+    border-bottom: none;
+    box-shadow: inset 0 -1px 0 var(--border);
+    flex-shrink: 0;
+    user-select: none;
+    z-index: 6;
+  }
+  #focus-phone.has-wx-chrome .wx-sim-top { display: flex; }
+  .wx-status-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    flex-shrink: 0;
+  }
+  .wx-cutout {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0C0C0D;
+    pointer-events: none;
+  }
+  .wx-cutout.notch {
+    top: 0;
+    width: 142px;
+    height: 26px;
+    border-radius: 0 0 16px 16px;
+  }
+  .wx-cutout.island {
+    top: 10px;
+    width: 112px;
+    height: 30px;
+    border-radius: 999px;
+  }
+  .wx-status-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0.9;
+  }
+  .wx-nav-bar {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .wx-nav-side {
+    width: 44px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--article-fg);
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+  .wx-nav-side.right { justify-content: flex-end; }
+  .wx-nav-title {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 14.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+  }
+  .wx-nav-title.show { opacity: 1; }
+  .focus-scroll-host {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .focus-scroll-area {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .focus-scroll-area.is-grab-ready {
+    cursor: grab;
+  }
+  .focus-scroll-area.is-grab-ready a,
+  .focus-scroll-area.is-grab-ready button,
+  .focus-scroll-area.is-grab-ready summary {
+    cursor: pointer;
+  }
+  .focus-scroll-area.is-grab-ready input,
+  .focus-scroll-area.is-grab-ready textarea,
+  .focus-scroll-area.is-grab-ready select {
+    cursor: auto;
+  }
+  .focus-scroll-area.is-vdragging,
+  .focus-scroll-area.is-vdragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
+  #focus-phone.has-wx-chrome .focus-scroll-area {
+    scrollbar-width: none;
+  }
+  #focus-phone.has-wx-chrome .focus-scroll-area::-webkit-scrollbar { display: none; }
+  .focus-vbar {
+    display: none;
+    position: absolute;
+    top: 4px;
+    right: 3px;
+    bottom: 4px;
+    width: 3px;
+    pointer-events: none;
+    z-index: 8;
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+  #focus-phone.has-wx-chrome .focus-vbar {
+    display: block;
+  }
+  .focus-vbar.is-scrolling {
+    opacity: 1;
+    transition: opacity 0.08s ease;
+  }
+  .focus-vbar-thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 24px;
+    border-radius: 999px;
+    background: rgba(28, 25, 23, 0.32);
+    transform: translateY(0);
+    will-change: transform;
+  }
+  body.dark .focus-vbar-thumb {
+    background: rgba(255, 255, 255, 0.36);
+  }
+  .wx-sim-bottom {
+    display: none;
+    flex-direction: column;
+    background: var(--phone-bg);
+    color: var(--article-fg);
+    border-top: none;
+    box-shadow: inset 0 1px 0 var(--border);
+    flex-shrink: 0;
+    user-select: none;
+    z-index: 6;
+  }
+  #focus-phone.has-wx-chrome .wx-sim-bottom { display: flex; }
+  .wx-act-bar {
+    height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .wx-act-comment {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    border-radius: 999px;
+    background: var(--bar-surface);
+    color: var(--article-muted);
+    font-size: 11.5px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+  }
+  .wx-act-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--article-fg);
+    opacity: 0.78;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+  .wx-act-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .wx-home-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .wx-home-pill {
+    width: 124px;
+    height: 4.5px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.28;
+    margin-bottom: 8px;
+  }
+
+  /* Fold guide line & module viewport ratio badge */
+  .wx-fold-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 18;
+    overflow: hidden;
+  }
+  .wx-fold-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 1.5px dashed rgba(212, 83, 42, 0.85);
+    pointer-events: none;
+  }
+  .wx-fold-tag {
+    position: absolute;
+    right: 6px;
+    top: -19px;
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #FFF;
+    background: #D4532A;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  }
+  .wx-ratio-badge {
+    position: fixed;
+    z-index: 130;
+    pointer-events: none;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(20, 20, 19, 0.92);
+    color: #F5F1E8;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    white-space: nowrap;
+    display: none;
+  }
+  .wx-ratio-badge.show { display: block; }
+  .wx-ratio-badge.is-over {
+    background: #B45309;
+    border-color: rgba(253, 224, 71, 0.55);
+    color: #FFF;
+  }
+  .wx-ratio-hl {
+    position: fixed;
+    z-index: 129;
+    pointer-events: none;
+    border: 1.5px dashed rgba(212, 83, 42, 0.78);
+    border-radius: 4px;
+    background: rgba(212, 83, 42, 0.04);
+    display: none;
+  }
+  .wx-ratio-hl.show { display: block; }
+  .wx-ratio-hl.is-over {
+    border-color: rgba(217, 119, 6, 0.92);
+    background: rgba(217, 119, 6, 0.06);
+  }
+
+  /* Real-device LAN QR modal */
+  .mobile-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    background: rgba(12, 12, 11, 0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+  .mobile-modal-backdrop.open { display: flex; }
+  .mobile-modal {
+    width: 100%;
+    max-width: 630px;
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.42);
+    overflow: hidden;
+  }
+  .mobile-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mobile-modal-head h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+  }
+  .mobile-modal-body {
+    padding: 16px 18px;
+    display: flex;
+    gap: 18px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .mobile-qr-box {
+    width: 204px;
+    min-height: 204px;
+    background: #FFFFFF;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 12px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .mobile-qr-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .mobile-info-col {
+    flex: 1;
+    min-width: 240px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mobile-field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .mobile-ip-select {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-size: 12px;
+    font-family: inherit;
+  }
+  .mobile-url-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .mobile-url-input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .mobile-device-box {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 11.5px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile-device-box .status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #9E988E;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .mobile-device-box.connected .status-dot { background: var(--ok); }
+  .mobile-note {
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: rgba(183, 121, 31, 0.11);
+    border: 1px solid rgba(183, 121, 31, 0.28);
+    color: var(--fg);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .mobile-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
   }
 
   .artboard-head {
@@ -1575,8 +2098,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     background: var(--phone-bg);
     color: var(--article-fg);
     border-radius: 18px;
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow);
+    border: none;
+    box-shadow: 0 0 0 1px var(--border), var(--shadow);
     overflow: hidden;
     contain: layout style paint;
     transition: background 0.2s ease, color 0.2s ease;
@@ -1596,7 +2119,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     color: var(--article-muted);
   }
   .article-body {
-    padding: 14px;
+    padding: 14px var(--article-pad-x, 16px);
     position: relative;
   }
   .article-body section::-webkit-scrollbar { display: none; }
@@ -2322,6 +2845,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
   }
   #toast.show { opacity: 1; }
+  body:has(#focus-overlay.open) #toast {
+    top: auto;
+    bottom: 24px;
+    z-index: 150;
+  }
   /* ---------- Custom Tooltip ---------- */
   .ab-icon-btn svg,
   .ab-act-btn svg,
@@ -2487,9 +3015,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div class="top-center">
         <div class="seg" role="group" aria-label="视口宽度">
-          <button type="button" data-vp="375" onclick="setViewport(375)">375</button>
-          <button type="button" data-vp="393" onclick="setViewport(393)">393</button>
-          <button type="button" data-vp="677" onclick="setViewport(677)">677</button>
+          <button type="button" data-vp="320" onclick="setViewport(320)" title="iPhone SE1 (320×568)">320</button>
+          <button type="button" data-vp="375" onclick="setViewport(375)" title="iPhone X / mini / SE2 (375)">375</button>
+          <button type="button" data-vp="390" onclick="setViewport(390)" title="iPhone 12/13/14 (390×844)">390</button>
+          <button type="button" data-vp="430" onclick="setViewport(430)" title="iPhone Pro Max (430×932)">430</button>
+          <button type="button" data-vp="677" onclick="setViewport(677)" title="PC / Mac 微信宽屏 (677)">677</button>
         </div>
       </div>
       <div class="controls">
@@ -2528,6 +3058,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <button type="button" class="more-row" id="pins-vis-btn" onclick="togglePinsVisible()">隐藏画板图钉 (H)</button>
             <button type="button" class="more-row" onclick="toggleAvoidOverlap(); closeMoreMenu();">切换防重叠 / 自由叠放</button>
             <button type="button" class="more-row" onclick="toggleMinimap(); closeMoreMenu();">显示 / 隐藏小地图</button>
+            <div class="more-sep"></div>
+            <button type="button" class="more-row" id="fold-guide-btn" onclick="toggleFoldGuide(); closeMoreMenu();">一屏参考线: 关 (G)</button>
+            <button type="button" class="more-row" id="article-pad-btn" onclick="toggleArticlePad(); closeMoreMenu();">左右留白: 16px</button>
             <div class="more-sep"></div>
             <button type="button" class="more-row" id="smil-mode-btn" onclick="toggleSmilPlayAll(); closeMoreMenu();">动画: 仅选中/悬停 (省电)</button>
             <button type="button" class="more-row" id="compare-mode-btn" onclick="toggleCompareSync(); closeMoreMenu();">同步对比: 关 (M)</button>
@@ -2573,33 +3106,128 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- Focus ("逐张看") Overlay -->
   <div class="focus-overlay" id="focus-overlay" aria-label="逐张专注预览">
     <div class="focus-head">
-      <div class="focus-head-left">
-        <button type="button" class="btn" onclick="stepFocus(-1)">← 上一张</button>
-        <strong id="focus-title">主方案</strong>
-        <span id="focus-counter" style="font-size:11.5px;color:#B9B2A6;">1 / 1</span>
-        <button type="button" class="btn" onclick="stepFocus(1)">下一张 →</button>
+      <div class="focus-head-row">
+        <div class="focus-head-left">
+          <button type="button" class="btn" onclick="stepFocus(-1)">← 上一张</button>
+          <strong id="focus-title">主方案</strong>
+          <span id="focus-counter" style="font-size:11.5px;color:#B9B2A6;">1 / 1</span>
+          <button type="button" class="btn" onclick="stepFocus(1)">下一张 →</button>
+        </div>
+        <div class="focus-head-right" id="focus-decisions"></div>
+        <div class="focus-head-right">
+          <button type="button" class="btn" onclick="replayFocus()">重播</button>
+          <button type="button" class="btn" id="focus-mobile-btn" onclick="openMobileModal()" title="启动局域网临时只读页面供手机扫码实测">真机实测</button>
+          <button type="button" class="btn" onclick="copyVariant(focusIdx)">复制富文本</button>
+          <button type="button" class="btn primary" onclick="closeFocusOverlay()">退出 (Esc)</button>
+        </div>
       </div>
-      <div class="focus-head-right" id="focus-decisions"></div>
-      <div class="focus-head-right">
-        <button type="button" class="btn" onclick="replayFocus()">重播</button>
-        <button type="button" class="btn" onclick="copyVariant(focusIdx)">复制富文本</button>
-        <button type="button" class="btn primary" onclick="closeFocusOverlay()">退出 (Esc)</button>
+      <div class="focus-head-sub">
+        <div class="focus-head-left">
+          <div class="focus-seg" id="focus-preset-seg" role="group" aria-label="真机机型预设"></div>
+          <span class="focus-metrics" id="focus-metrics"></span>
+        </div>
+        <div class="focus-head-right">
+          <button type="button" class="btn" id="focus-chrome-btn" onclick="toggleFocusChrome()" title="模拟微信上下栏占位并锁定整屏高度">上下栏: 开</button>
+          <button type="button" class="btn" id="focus-grab-btn" onclick="toggleFocusGrab()" title="按住拖动模拟手指划屏（按住 Alt 可临时选字）">抓手: 开</button>
+          <button type="button" class="btn" id="focus-pad-btn" onclick="toggleArticlePad()" title="切换公众号标准左右留白 16px / 通栏 0px">留白: 16px</button>
+          <button type="button" class="btn" id="focus-fold-btn" onclick="toggleFoldGuide()" title="显示一屏可视线与模块占比 (G)">参考线: 关</button>
+          <button type="button" class="btn" id="focus-fit-btn" onclick="toggleFocusFitScale()" title="当手机外框高于浏览器窗口时自动缩放整屏显示">适屏: 关</button>
+        </div>
       </div>
     </div>
-    <div class="focus-body">
-      <div class="focus-phone-wrap">
-        <main class="phone" id="focus-phone">
-          <header class="wechat-head">
-            <h1 class="wechat-title" id="focus-article-title">__TITLE__</h1>
-            <div class="wechat-sub" id="focus-article-sub"></div>
-          </header>
-          <article class="article-body">
-            <div id="focus-stage" class="stage-host"></div>
-          </article>
-        </main>
+    <div class="focus-body" id="focus-body">
+      <div class="focus-scale-shell" id="focus-scale-shell">
+        <div class="focus-phone-wrap" id="focus-phone-wrap">
+          <main class="phone" id="focus-phone">
+            <div class="wx-sim-top" id="wx-sim-top" aria-hidden="true">
+              <div class="wx-status-bar" id="wx-status-bar">
+                <span class="wx-time">9:41</span>
+                <span class="wx-cutout" id="wx-cutout" style="display:none;"></span>
+                <span class="wx-status-icons">
+                  <svg viewBox="0 0 16 10" width="13" height="8" fill="currentColor"><rect x="0" y="6" width="2.6" height="4" rx="0.6"/><rect x="4" y="4" width="2.6" height="6" rx="0.6"/><rect x="8" y="2" width="2.6" height="8" rx="0.6"/><rect x="12" y="0" width="2.6" height="10" rx="0.6"/></svg>
+                  <svg viewBox="0 0 18 10" width="16" height="9" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="0.6" y="1" width="14" height="8" rx="2"/><rect x="2.4" y="2.8" width="9.5" height="4.4" rx="0.8" fill="currentColor" stroke="none"/><path d="M16 3.5v3" stroke-linecap="round"/></svg>
+                </span>
+              </div>
+              <div class="wx-nav-bar">
+                <span class="wx-nav-side">
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>
+                </span>
+                <span class="wx-nav-title" id="wx-nav-title">__TITLE__</span>
+                <span class="wx-nav-side right">
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>
+                </span>
+              </div>
+            </div>
+            <div class="focus-scroll-host">
+              <div class="focus-scroll-area" id="focus-scroll-area">
+                <header class="wechat-head" id="focus-wechat-head">
+                  <h1 class="wechat-title" id="focus-article-title">__TITLE__</h1>
+                  <div class="wechat-sub" id="focus-article-sub"></div>
+                </header>
+                <article class="article-body" id="focus-article-body">
+                  <div id="focus-stage" class="stage-host"></div>
+                </article>
+                <div class="wx-fold-layer" id="focus-fold-layer"></div>
+              </div>
+              <div class="focus-vbar" id="focus-vbar" aria-hidden="true"><div class="focus-vbar-thumb" id="focus-vbar-thumb"></div></div>
+            </div>
+            <div class="wx-sim-bottom" id="wx-sim-bottom" aria-hidden="true">
+              <div class="wx-act-bar">
+                <div class="wx-act-comment">写留言…</div>
+                <div class="wx-act-icons">
+                  <span class="wx-act-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 7l2-4.5c.8 0 1.5.7 1.5 1.5V6h3.8c.8 0 1.4.7 1.2 1.5l-.8 4.2c-.1.7-.7 1.3-1.5 1.3H5V7z"/><path d="M2.5 7H5v6H2.5z"/></svg></span>
+                  <span class="wx-act-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 13.5S2.5 9.8 2.5 6.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 1.6c0 3.6-5.5 7.3-5.5 7.3z"/></svg></span>
+                  <span class="wx-act-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9.5 3.5L13.5 7.5 9.5 11.5"/><path d="M13 7.5H6.5a4 4 0 0 0-4 4v1.5"/></svg></span>
+                </div>
+              </div>
+              <div class="wx-home-bar" id="wx-home-bar"><span class="wx-home-pill" id="wx-home-pill"></span></div>
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   </div>
+
+  <!-- Real-device LAN QR Modal -->
+  <div class="mobile-modal-backdrop" id="mobile-modal" role="dialog" aria-modal="true" aria-labelledby="mobile-modal-title" onclick="if(event.target===this) closeMobileModal()">
+    <div class="mobile-modal">
+      <div class="mobile-modal-head">
+        <h3 id="mobile-modal-title">真机扫码实测（只读临时局域网）</h3>
+        <button type="button" class="ab-btn" onclick="closeMobileModal()">关闭</button>
+      </div>
+      <div class="mobile-modal-body">
+        <div class="mobile-qr-box" id="mobile-qr-box"><span style="font-size:12px;color:#666;">正在启动…</span></div>
+        <div class="mobile-info-col">
+          <div>
+            <div class="mobile-field-label">局域网网卡 IP</div>
+            <select class="mobile-ip-select" id="mobile-ip-select" onchange="switchMobileIp(this.value)"></select>
+          </div>
+          <div>
+            <div class="mobile-field-label">手机访问地址（含随机令牌，仅只读）</div>
+            <div class="mobile-url-row">
+              <input type="text" class="mobile-url-input" id="mobile-url-input" readonly value="" />
+              <button type="button" class="ab-btn" onclick="copyMobileUrl()">复制</button>
+            </div>
+          </div>
+          <div class="mobile-device-box" id="mobile-device-box">
+            <span class="status-dot"></span>等待手机扫码访问…（手机与电脑需在同一 Wi-Fi）
+          </div>
+          <div class="mobile-note">
+            真机扫码只测实际屏幕尺寸、安全区与动画观感；主编辑/批注服务仍只绑定本机 127.0.0.1。发布前仍需粘贴到公众号草稿箱并手机预览，以确认微信过滤规则。
+          </div>
+        </div>
+      </div>
+      <div class="mobile-modal-foot">
+        <span style="font-size:11px;color:var(--muted);" id="mobile-foot-hint">闲置 30 分钟自动关闭 · 不开放写入接口</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="ab-btn danger" id="mobile-stop-btn" onclick="stopMobilePreview()">停止共享</button>
+          <button type="button" class="ab-btn copy" onclick="closeMobileModal()">完成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wx-ratio-hl" id="wx-ratio-hl"></div>
+  <div class="wx-ratio-badge" id="wx-ratio-badge"></div>
 
   <aside class="drawer" id="comment-drawer" aria-label="画布批注列表">
     <div class="drawer-head">
@@ -2794,6 +3422,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     let hoveredVariantIdx = -1;
     let spaceDown = false;
     let currentVp = 375;
+    let devicePresetId = '375x812';
+    let focusChromeOn = true;
+    let articlePadMode = 16; // 16 | 0
+    let showFoldGuide = false;
+    let focusFitScale = false;
+    let focusGrabMode = 'auto'; // 'auto' | 'on' | 'off'
+    let _mobilePollTimer = 0;
+    let _mobileModalOpen = false;
     let autoAvoidOverlap = true;
     let serverVersion = SERVER_CFG.version || '';
     let selectedVariantIdx = 0;
@@ -2911,7 +3547,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     function stopCamAnim() {
       if (_camAnimId) { cancelAnimationFrame(_camAnimId); _camAnimId = 0; }
+      const hadAnim = Boolean(_camAnim);
       _camAnim = null;
+      if (hadAnim || _isZooming) scheduleEndZoom(180);
     }
     function runCamAnim(stepFn, duration, doneFn) {
       stopCamAnim();
@@ -3006,6 +3644,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     function applyCamera(immediateSave = false) {
       closePinClusterMenu();
+      if (viewportEl && (viewportEl.scrollTop || viewportEl.scrollLeft)) {
+        viewportEl.scrollTop = 0;
+        viewportEl.scrollLeft = 0;
+      }
       const dpr = window.devicePixelRatio || 1;
       const rx = _isZooming || _camAnim ? cam.x : Math.round(cam.x * dpr) / dpr;
       const ry = _isZooming || _camAnim ? cam.y : Math.round(cam.y * dpr) / dpr;
@@ -3411,22 +4053,514 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (changed) syncArtboardSmil();
     }
 
-    /* ---------- Tool / Viewport / Dark Mode ---------- */
-    function setViewport(px) {
-      currentVp = Number(px);
+    /* ---------- Device Presets / Chrome / Fold Guide / Real-Device Modal ---------- */
+    const DEVICE_PRESETS = [
+      { id: '320x568', short: '320·SE1', label: 'SE1 320×568', w: 320, h: 568, statusH: 20, navH: 44, actH: 50, homeH: 0, cutout: 'none', classic: true },
+      { id: '375x667', short: '375·SE2', label: 'SE2/3 375×667', w: 375, h: 667, statusH: 20, navH: 44, actH: 50, homeH: 0, cutout: 'none', classic: true },
+      { id: '375x812', short: '375·X', label: 'X/mini 375×812', w: 375, h: 812, statusH: 44, navH: 44, actH: 50, homeH: 34, cutout: 'notch', classic: false },
+      { id: '390x844', short: '390·14', label: '12/13/14 390×844', w: 390, h: 844, statusH: 47, navH: 44, actH: 50, homeH: 34, cutout: 'notch', classic: false },
+      { id: '430x932', short: '430·Max', label: 'Pro Max 430×932', w: 430, h: 932, statusH: 59, navH: 44, actH: 50, homeH: 34, cutout: 'island', classic: false },
+      { id: '677', short: '677·PC', label: 'PC/Mac 微信 677', w: 677, h: 0, statusH: 0, navH: 0, actH: 0, homeH: 0, cutout: 'none', classic: false }
+    ];
+    function getDevicePreset(id) {
+      return DEVICE_PRESETS.find(p => p.id === id) || DEVICE_PRESETS[2];
+    }
+    function getPresetUsableH(p) {
+      if (!p || !p.h) return 0;
+      return Math.max(0, p.h - p.statusH - p.navH - p.actH - p.homeH);
+    }
+    function saveDevicePrefs() {
+      const prefs = loadJson(PREFS_KEY, {});
+      saveJson(PREFS_KEY, {
+        ...prefs,
+        viewport: currentVp,
+        devicePreset: devicePresetId,
+        focusChromeOn,
+        articlePadMode,
+        showFoldGuide,
+        focusFitScale,
+        focusGrabMode
+      });
+    }
+    function isFocusGrabActive() {
+      if (focusGrabMode === 'on') return true;
+      if (focusGrabMode === 'off') return false;
+      return getDevicePreset(devicePresetId).h > 0;
+    }
+    function applyArticlePadUI() {
+      const pad = articlePadMode === 0 ? 0 : 16;
+      articlePadMode = pad;
+      document.documentElement.style.setProperty('--article-pad-x', pad + 'px');
+      const mBtn = document.getElementById('article-pad-btn');
+      if (mBtn) mBtn.textContent = pad === 0 ? '左右留白: 通栏 0px' : '左右留白: 16px';
+      const fBtn = document.getElementById('focus-pad-btn');
+      if (fBtn) {
+        fBtn.textContent = pad === 0 ? '留白: 0px' : '留白: 16px';
+        fBtn.classList.toggle('is-on', pad === 16);
+      }
+    }
+    function renderFocusPresetStrip() {
+      const seg = document.getElementById('focus-preset-seg');
+      if (!seg) return;
+      seg.innerHTML = DEVICE_PRESETS.map(p =>
+        `<button type="button" data-preset="${p.id}" class="${p.id === devicePresetId ? 'active' : ''}" onclick="setDevicePreset('${p.id}')" title="${escapeHtml(p.label)}">${escapeHtml(p.short)}</button>`
+      ).join('');
+    }
+    function syncFocusChromeUI() {
+      const p = getDevicePreset(devicePresetId);
+      const phone = document.getElementById('focus-phone');
+      const wrap = document.getElementById('focus-phone-wrap');
+      const shell = document.getElementById('focus-scale-shell');
+      const statusBar = document.getElementById('wx-status-bar');
+      const cutout = document.getElementById('wx-cutout');
+      const homeBar = document.getElementById('wx-home-bar');
+      const homePill = document.getElementById('wx-home-pill');
+      const chromeBtn = document.getElementById('focus-chrome-btn');
+      const foldBtn = document.getElementById('focus-fold-btn');
+      const fitBtn = document.getElementById('focus-fit-btn');
+      const mFoldBtn = document.getElementById('fold-guide-btn');
+      const metrics = document.getElementById('focus-metrics');
+      const scrollArea = document.getElementById('focus-scroll-area');
+      const hasMobileH = p.h > 0;
+      const useChrome = hasMobileH && focusChromeOn;
+      const usableH = getPresetUsableH(p);
+      const innerW = Math.max(0, p.w - (articlePadMode === 0 ? 0 : 32));
+      if (phone) {
+        phone.classList.toggle('has-wx-chrome', useChrome);
+        phone.classList.toggle('is-classic-se', useChrome && p.classic);
+        phone.style.height = useChrome ? (p.h + 'px') : '';
+      }
+      if (statusBar) statusBar.style.height = (useChrome ? p.statusH : 0) + 'px';
+      if (cutout) {
+        cutout.className = 'wx-cutout';
+        if (useChrome && (p.cutout === 'notch' || p.cutout === 'island')) {
+          cutout.classList.add(p.cutout);
+          cutout.style.display = 'block';
+        } else {
+          cutout.style.display = 'none';
+        }
+      }
+      if (homeBar) homeBar.style.height = (useChrome ? p.homeH : 0) + 'px';
+      if (homePill) homePill.style.display = (useChrome && p.homeH > 0) ? 'block' : 'none';
+      if (chromeBtn) {
+        chromeBtn.disabled = !hasMobileH;
+        chromeBtn.textContent = hasMobileH ? (focusChromeOn ? '上下栏: 开' : '上下栏: 关') : '上下栏: PC无';
+        chromeBtn.classList.toggle('is-on', useChrome);
+      }
+      if (foldBtn) {
+        foldBtn.textContent = showFoldGuide ? '参考线: 开' : '参考线: 关';
+        foldBtn.classList.toggle('is-on', showFoldGuide);
+      }
+      if (mFoldBtn) mFoldBtn.textContent = showFoldGuide ? '一屏参考线: 开 (G)' : '一屏参考线: 关 (G)';
+      if (fitBtn) {
+        fitBtn.disabled = !useChrome;
+        fitBtn.textContent = focusFitScale ? '适屏: 开' : '适屏: 关';
+        fitBtn.classList.toggle('is-on', useChrome && focusFitScale);
+      }
+      const grabBtn = document.getElementById('focus-grab-btn');
+      const grabOn = isFocusGrabActive();
+      if (grabBtn) {
+        grabBtn.textContent = grabOn ? '抓手: 开' : '抓手: 关';
+        grabBtn.classList.toggle('is-on', grabOn);
+        grabBtn.title = focusGrabMode === 'auto'
+          ? (grabOn ? '手机预设默认开启抓手滑屏（按住 Alt 可临时选字）' : 'PC 宽度默认关闭抓手以方便选字（点击可开启）')
+          : (grabOn ? '已手动开启抓手滑屏（按住 Alt 可临时选字）' : '已关闭抓手，恢复鼠标划选文字');
+      }
+      if (scrollArea) {
+        scrollArea.classList.toggle('is-grab-ready', grabOn);
+      }
+      if (typeof updateFocusVBar === 'function') updateFocusVBar(false);
+      if (metrics) {
+        if (hasMobileH) {
+          const pct = ((usableH / p.h) * 100).toFixed(1);
+          const topTotal = p.statusH + p.navH;
+          const botTotal = p.actH + p.homeH;
+          metrics.innerHTML = `<span>屏幕 ${p.w}×${p.h} · 正文宽 ${innerW}px · 可视 ${p.w}×${usableH} (${pct}%) · 上${topTotal}/下${botTotal}</span><span class="est-tag">参考估算值</span>`;
+        } else {
+          metrics.innerHTML = `<span>PC/Mac 微信 · 宽 ${p.w}px · 正文宽 ${innerW}px · 无上下栏占位</span>`;
+        }
+      }
+      renderFocusPresetStrip();
+      applyFocusFitScale();
+      if (scrollArea && !useChrome) {
+        const navTitle = document.getElementById('wx-nav-title');
+        if (navTitle) navTitle.classList.remove('show');
+      }
+      syncFocusNavTitle();
+      renderFoldGuides();
+    }
+    function applyFocusFitScale() {
+      const wrap = document.getElementById('focus-phone-wrap');
+      const shell = document.getElementById('focus-scale-shell');
+      const body = document.getElementById('focus-body');
+      const p = getDevicePreset(devicePresetId);
+      if (!wrap || !shell || !body) return;
+      if (focusIdx < 0 || !focusFitScale || !focusChromeOn || !p.h) {
+        wrap.classList.remove('is-fit-scale');
+        wrap.style.transform = '';
+        wrap.dataset.fitScale = '1';
+        shell.style.height = '';
+        return;
+      }
+      const availH = Math.max(240, body.clientHeight - 48);
+      const availW = Math.max(200, body.clientWidth - 48);
+      const scale = Math.min(1, availH / (p.h + 16), availW / (p.w + 16));
+      if (scale < 0.995) {
+        wrap.classList.add('is-fit-scale');
+        wrap.style.transform = `scale(${scale.toFixed(4)})`;
+        wrap.dataset.fitScale = String(scale);
+        shell.style.height = Math.ceil((p.h + 16) * scale) + 'px';
+      } else {
+        wrap.classList.remove('is-fit-scale');
+        wrap.style.transform = '';
+        wrap.dataset.fitScale = '1';
+        shell.style.height = '';
+      }
+    }
+    function syncFocusNavTitle() {
+      const navTitle = document.getElementById('wx-nav-title');
+      const scroller = document.getElementById('focus-scroll-area');
+      const head = document.getElementById('focus-wechat-head');
+      const p = getDevicePreset(devicePresetId);
+      if (!navTitle || !scroller || !head || !p.h || !focusChromeOn) {
+        if (navTitle) navTitle.classList.remove('show');
+        return;
+      }
+      navTitle.textContent = TITLE;
+      navTitle.classList.toggle('show', scroller.scrollTop > Math.max(24, head.offsetHeight - 16));
+    }
+    function renderFoldGuides() {
+      const p = getDevicePreset(devicePresetId);
+      const usableH = getPresetUsableH(p);
+      const show = showFoldGuide && usableH > 0;
+      document.querySelectorAll('.wx-fold-layer').forEach(layer => {
+        if (!show) {
+          layer.innerHTML = '';
+          return;
+        }
+        const isFocus = layer.id === 'focus-fold-layer';
+        const labelPrefix = isFocus && focusChromeOn ? '一屏可视线' : '首屏参考线';
+        const tag = `${labelPrefix} · ${p.w}×${usableH}px（估算）`;
+        layer.innerHTML = `<div class="wx-fold-line" style="top:${usableH}px;"><span class="wx-fold-tag">${escapeHtml(tag)}</span></div>`;
+      });
+      if (!show) hideRatioBadge();
+    }
+    function hideRatioBadge() {
+      const hl = document.getElementById('wx-ratio-hl');
+      const bd = document.getElementById('wx-ratio-badge');
+      if (hl) hl.classList.remove('show', 'is-over');
+      if (bd) bd.classList.remove('show', 'is-over');
+    }
+    function findRatioModule(target) {
+      if (!target || !target.closest) return null;
+      const stage = target.closest('.stage-host');
+      if (!stage) return null;
+      let kids = Array.from(stage.children).filter(el => {
+        const tn = el.tagName;
+        return (tn === 'SECTION' || tn === 'SVG' || tn === 'svg') && el.getBoundingClientRect().height > 12;
+      });
+      if (kids.length === 1 && kids[0].tagName === 'SECTION') {
+        const inner = Array.from(kids[0].children).filter(el => {
+          const tn = el.tagName;
+          return (tn === 'SECTION' || tn === 'SVG' || tn === 'svg') && el.getBoundingClientRect().height > 12;
+        });
+        if (inner.length > 1) kids = inner;
+      }
+      let el = target;
+      while (el && el !== stage) {
+        if (kids.includes(el)) return el;
+        el = el.parentElement;
+      }
+      return null;
+    }
+    function updateRatioBadgeForEvent(ev) {
+      if (_hScrollDrag && _hScrollDrag.moved) { hideRatioBadge(); return; }
+      const p = getDevicePreset(devicePresetId);
+      const usableH = getPresetUsableH(p);
+      if (!showFoldGuide || !usableH) { hideRatioBadge(); return; }
+      if (ev.target && ev.target.closest && ev.target.closest('#mobile-modal, .topbar, .nav-panel, .minimap, .popover')) {
+        hideRatioBadge();
+        return;
+      }
+      const mod = findRatioModule(ev.target);
+      if (!mod) { hideRatioBadge(); return; }
+      const rect = mod.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) { hideRatioBadge(); return; }
+      const inFocus = !!mod.closest('#focus-overlay');
+      let scale = 1;
+      if (inFocus) {
+        const wrap = document.getElementById('focus-phone-wrap');
+        scale = Number(wrap?.dataset?.fitScale || 1) || 1;
+      } else {
+        scale = cam.scale || 1;
+      }
+      const realW = Math.round(rect.width / scale);
+      const realH = Math.round(rect.height / scale);
+      const pct = (realH / usableH) * 100;
+      const isOver = pct > 100.5;
+      const hl = document.getElementById('wx-ratio-hl');
+      const bd = document.getElementById('wx-ratio-badge');
+      if (!hl || !bd) return;
+      const clipEl = inFocus ? document.getElementById('focus-scroll-area') : null;
+      const clipRect = clipEl ? clipEl.getBoundingClientRect() : null;
+      const visTop = clipRect ? Math.max(rect.top, clipRect.top) : rect.top;
+      const visBot = clipRect ? Math.min(rect.bottom, clipRect.bottom) : rect.bottom;
+      if (visBot - visTop < 6) { hideRatioBadge(); return; }
+      hl.style.left = Math.round(rect.left) + 'px';
+      hl.style.top = Math.round(visTop) + 'px';
+      hl.style.width = Math.round(rect.width) + 'px';
+      hl.style.height = Math.round(visBot - visTop) + 'px';
+      hl.classList.toggle('is-over', isOver);
+      hl.classList.add('show');
+      bd.textContent = `${realW}×${realH}px · 占一屏 ${pct.toFixed(0)}%${isOver ? '（超一屏）' : ''}`;
+      bd.classList.toggle('is-over', isOver);
+      bd.classList.add('show');
+      const bw = bd.offsetWidth || 160;
+      const minTop = clipRect ? Math.max(8, clipRect.top + 6) : 8;
+      const left = Math.max(8, Math.min(window.innerWidth - bw - 8, rect.right - bw));
+      const top = Math.max(minTop, visTop >= minTop + 28 ? visTop - 26 : visTop + 6);
+      bd.style.left = Math.round(left) + 'px';
+      bd.style.top = Math.round(top) + 'px';
+    }
+    function reflowArtboardsForWidth(oldVp, newVp) {
+      if (!oldVp || !newVp || oldVp === newVp || !autoAvoidOverlap) return false;
+      const items = [];
+      variants.forEach((v, idx) => {
+        const el = document.getElementById('artboard-' + idx);
+        if (!el || el.classList.contains('hidden-by-filter')) return;
+        const p = artboardPos[idx] || { x: 0, y: 0 };
+        items.push({ idx, el, x: p.x, y: p.y, h: el.offsetHeight || 480 });
+      });
+      if (items.length < 2) return false;
+      items.sort((a, b) => a.x - b.x || a.y - b.y);
+      const cols = [];
+      items.forEach(it => {
+        const last = cols[cols.length - 1];
+        if (last && Math.abs(it.x - last.anchorX) <= 24) {
+          last.items.push(it);
+        } else {
+          cols.push({ anchorX: it.x, newX: it.x, items: [it] });
+        }
+      });
+      if (cols.length < 2) return false;
+      let moved = false;
+      for (let i = 1; i < cols.length; i++) {
+        const prev = cols[i - 1];
+        const col = cols[i];
+        const gap = col.anchorX - (prev.anchorX + oldVp);
+        const yOverlap = col.items.some(a => prev.items.some(b => a.y < b.y + b.h + 12 && a.y + a.h + 12 > b.y));
+        const targetGap = gap < -12 ? (yOverlap ? 64 : gap) : gap;
+        const nextX = Math.round(prev.newX + newVp + targetGap);
+        col.newX = nextX;
+        const shiftX = nextX - col.anchorX;
+        if (Math.abs(shiftX) < 0.5) continue;
+        col.items.forEach(it => {
+          const nx = Math.round(it.x + shiftX);
+          if (nx !== artboardPos[it.idx].x) {
+            artboardPos[it.idx] = { x: nx, y: it.y };
+            it.el.style.transform = `translate(${nx}px, ${it.y}px)`;
+            moved = true;
+          }
+        });
+      }
+      return moved;
+    }
+    function setDevicePreset(id) {
+      const p = getDevicePreset(id);
+      const prevVp = currentVp;
+      devicePresetId = p.id;
+      currentVp = p.w;
       document.documentElement.style.setProperty('--vp-width', currentVp + 'px');
       document.querySelectorAll('.seg button[data-vp]').forEach(b => {
         b.classList.toggle('active', Number(b.dataset.vp) === currentVp);
       });
-      const prefs = loadJson(PREFS_KEY, {});
-      saveJson(PREFS_KEY, { ...prefs, viewport: currentVp });
+      applyArticlePadUI();
+      syncFocusChromeUI();
+      saveDevicePrefs();
+      if (document.getElementById('artboard-0')) {
+        const moved = reflowArtboardsForWidth(prevVp, currentVp);
+        if (moved) scheduleSaveLayout();
+        requestAnimationFrame(() => {
+          syncOverlapUI();
+          renderLineageEdges();
+          renderPins();
+          layoutMinimap();
+          const boxes = getVisibleArtboardBoxes();
+          if (boxes.length) {
+            const vw = window.innerWidth, vh = window.innerHeight;
+            const anyInView = boxes.some(b => {
+              const sx = b.x * cam.scale + cam.x, sy = b.y * cam.scale + cam.y;
+              return sx + b.w * cam.scale > 40 && sx < vw - 40 && sy + b.h * cam.scale > 60 && sy < vh - 40;
+            });
+            if (!anyInView) fitAll();
+          }
+        });
+      }
+    }
+    function setViewport(px) {
+      const n = Number(px);
+      if (n === 320) return setDevicePreset('320x568');
+      if (n === 375) {
+        return setDevicePreset(devicePresetId === '375x667' ? '375x667' : '375x812');
+      }
+      if (n === 390 || n === 393) return setDevicePreset('390x844');
+      if (n === 430) return setDevicePreset('430x932');
+      if (n === 677) return setDevicePreset('677');
+      return setDevicePreset('375x812');
+    }
+    function toggleFocusChrome() {
+      focusChromeOn = !focusChromeOn;
+      syncFocusChromeUI();
+      saveDevicePrefs();
+    }
+    function toggleArticlePad() {
+      articlePadMode = articlePadMode === 0 ? 16 : 0;
+      applyArticlePadUI();
+      syncFocusChromeUI();
+      saveDevicePrefs();
       if (document.getElementById('artboard-0')) {
         requestAnimationFrame(() => {
-          if (autoAvoidOverlap && hasArtboardOverlap()) autoArrange(true);
-          else syncOverlapUI();
-          scheduleLayoutMinimap();
+          renderLineageEdges();
           renderPins();
+          scheduleLayoutMinimap();
         });
+      }
+    }
+    function toggleFoldGuide() {
+      showFoldGuide = !showFoldGuide;
+      syncFocusChromeUI();
+      saveDevicePrefs();
+      showToast(showFoldGuide ? '已开启一屏参考线与模块占比（悬停模块查看）' : '已关闭一屏参考线', 1800);
+    }
+    function toggleFocusFitScale() {
+      focusFitScale = !focusFitScale;
+      syncFocusChromeUI();
+      saveDevicePrefs();
+    }
+    function toggleFocusGrab() {
+      const next = !isFocusGrabActive();
+      focusGrabMode = next ? 'on' : 'off';
+      if (!next && typeof stopFocusVMomentum === 'function') stopFocusVMomentum();
+      syncFocusChromeUI();
+      saveDevicePrefs();
+      showToast(next ? '抓手已开启：按住拖动滑屏，按住 Alt 临时选字' : '抓手已关闭：可正常划选复制文字', 1900);
+    }
+
+    /* ---------- Real-Device LAN Preview Modal ---------- */
+    function renderMobileModalState(data) {
+      const qrBox = document.getElementById('mobile-qr-box');
+      const ipSel = document.getElementById('mobile-ip-select');
+      const urlInput = document.getElementById('mobile-url-input');
+      const devBox = document.getElementById('mobile-device-box');
+      const stopBtn = document.getElementById('mobile-stop-btn');
+      if (!qrBox || !ipSel || !urlInput || !devBox) return;
+      if (!data || !data.running) {
+        qrBox.innerHTML = '<span style="font-size:12px;color:#666;text-align:center;">已停止共享<br/>点击「重新开启」再扫码</span>';
+        urlInput.value = '';
+        devBox.classList.remove('connected');
+        devBox.innerHTML = '<span class="status-dot"></span>临时局域网服务未运行';
+        if (stopBtn) stopBtn.textContent = '重新开启';
+        return;
+      }
+      if (data.qrSvg) qrBox.innerHTML = data.qrSvg;
+      else qrBox.innerHTML = '<span style="font-size:12px;color:#C53030;">URL 过长无法生成二维码</span>';
+      const ips = Array.isArray(data.ips) ? data.ips : [];
+      ipSel.innerHTML = ips.length
+        ? ips.map(ip => `<option value="${escapeHtml(ip)}"${ip === data.selectedIp ? ' selected' : ''}>${escapeHtml(ip)}</option>`).join('')
+        : '<option value="127.0.0.1">未检测到局域网 IP（仅本机）</option>';
+      urlInput.value = data.url || '';
+      if (stopBtn) stopBtn.textContent = '停止共享';
+      const d = data.lastDevice;
+      if (d && d.vw && d.vh) {
+        const wxTag = d.isWeChat ? '微信内置浏览器' : '系统浏览器';
+        const dprTxt = d.dpr ? ` · DPR ${d.dpr}` : '';
+        const safeTxt = `安全区 上${d.top || 0} / 下${d.bot || 0}`;
+        const t = d.updatedAt ? new Date(d.updatedAt).toLocaleTimeString() : '';
+        devBox.classList.add('connected');
+        devBox.innerHTML = `<span class="status-dot"></span><strong>已收到真机读数</strong>（${escapeHtml(wxTag)}）<br/>可视区 <strong>${d.vw}×${d.vh}px</strong>${dprTxt} · ${safeTxt}${t ? ' · ' + escapeHtml(t) : ''}`;
+      } else {
+        devBox.classList.remove('connected');
+        devBox.innerHTML = '<span class="status-dot"></span>等待手机扫码访问…（手机与电脑需在同一 Wi-Fi）';
+      }
+    }
+    async function startOrRefreshMobile(ipOverride) {
+      if (!SERVER_CFG || !SERVER_CFG.enabled) {
+        showToast('离线单文件模式不支持启动局域网服务，请使用 --serve 启动', 2800);
+        return;
+      }
+      const idx = focusIdx >= 0 ? focusIdx : selectedVariantIdx;
+      const payload = { idx, pad: articlePadMode };
+      if (ipOverride) payload.ip = ipOverride;
+      try {
+        const resp = await fetch('/api/mobile/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data.ok) renderMobileModalState(data);
+        else showToast('启动真机预览失败: ' + (data.error || resp.status), 2600);
+      } catch (err) {
+        showToast('启动真机预览失败', 2400);
+      }
+    }
+    async function pollMobileStatus() {
+      if (!_mobileModalOpen || !SERVER_CFG || !SERVER_CFG.enabled) return;
+      try {
+        const idx = focusIdx >= 0 ? focusIdx : selectedVariantIdx;
+        const resp = await fetch(`/api/mobile/status?idx=${idx}&pad=${articlePadMode}`, { cache: 'no-store' });
+        const data = await resp.json();
+        if (data.ok && _mobileModalOpen) renderMobileModalState(data);
+      } catch (err) {}
+    }
+    function openMobileModal() {
+      if (!SERVER_CFG || !SERVER_CFG.enabled) {
+        showToast('离线单文件模式不支持真机扫码，请先用 --serve 启动预览服务', 2800);
+        return;
+      }
+      const modal = document.getElementById('mobile-modal');
+      if (!modal) return;
+      _mobileModalOpen = true;
+      modal.classList.add('open');
+      startOrRefreshMobile();
+      if (_mobilePollTimer) clearInterval(_mobilePollTimer);
+      _mobilePollTimer = setInterval(pollMobileStatus, 2000);
+    }
+    function closeMobileModal() {
+      _mobileModalOpen = false;
+      const modal = document.getElementById('mobile-modal');
+      if (modal) modal.classList.remove('open');
+      if (_mobilePollTimer) { clearInterval(_mobilePollTimer); _mobilePollTimer = 0; }
+    }
+    async function stopMobilePreview() {
+      const stopBtn = document.getElementById('mobile-stop-btn');
+      if (stopBtn && stopBtn.textContent === '重新开启') {
+        startOrRefreshMobile();
+        return;
+      }
+      try {
+        const resp = await fetch('/api/mobile/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await resp.json();
+        renderMobileModalState(data);
+        showToast('已停止局域网临时共享', 1800);
+      } catch (err) {
+        showToast('停止失败', 2000);
+      }
+    }
+    function switchMobileIp(ip) {
+      if (!ip) return;
+      startOrRefreshMobile(ip);
+    }
+    async function copyMobileUrl() {
+      const inp = document.getElementById('mobile-url-input');
+      if (!inp || !inp.value) return;
+      try {
+        await navigator.clipboard.writeText(inp.value);
+        showToast('已复制手机访问地址', 1600);
+      } catch (err) {
+        inp.select();
+        document.execCommand('copy');
+        showToast('已复制手机访问地址', 1600);
       }
     }
     function applyDark(dark) {
@@ -3798,6 +4932,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         layoutMinimap();
       }, wait || delay);
     }
+    let _geomSyncRaf = 0;
+    function scheduleGeometrySync() {
+      if (_geomSyncRaf) return;
+      _geomSyncRaf = requestAnimationFrame(() => {
+        _geomSyncRaf = 0;
+        renderLineageEdges();
+        renderPins();
+        syncOverlapUI();
+        scheduleLayoutMinimap(150);
+      });
+    }
     function syncArtboardResizeObserver() {
       if (!window.ResizeObserver) return;
       if (!_abResizeObserver) {
@@ -3811,7 +4956,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               changed = true;
             }
           }
-          if (changed) scheduleLayoutMinimap(150);
+          if (changed) scheduleGeometrySync();
         });
       } else {
         _abResizeObserver.disconnect();
@@ -4658,15 +5803,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       selectArtboard(idx);
       document.getElementById('focus-overlay').classList.add('open');
       renderFocusHeader();
+      syncFocusChromeUI();
+      const scroller = document.getElementById('focus-scroll-area');
+      if (scroller) scroller.scrollTop = 0;
+      if (typeof stopFocusVMomentum === 'function') stopFocusVMomentum();
+      syncFocusNavTitle();
       replayFocus();
       syncArtboardSmil();
+      requestAnimationFrame(() => {
+        applyFocusFitScale();
+        if (typeof updateFocusVBar === 'function') updateFocusVBar(false);
+      });
     }
     function closeFocusOverlay() {
       document.getElementById('focus-overlay').classList.remove('open');
       const stage = document.getElementById('focus-stage');
       if (stage) stage.innerHTML = '';
       if (typeof stopHScrollMomentum === 'function') stopHScrollMomentum();
+      if (typeof stopFocusVMomentum === 'function') stopFocusVMomentum();
+      const vbar = document.getElementById('focus-vbar');
+      if (vbar) vbar.classList.remove('is-scrolling');
       focusIdx = -1;
+      hideRatioBadge();
+      applyFocusFitScale();
       syncArtboardSmil();
     }
     function stepFocus(delta) {
@@ -4683,6 +5842,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         stage.innerHTML = v.snippet;
         markHScrollContainers(stage);
         applyStageSmil(stage, shouldPlayStage('focus'), true);
+        if (typeof updateFocusVBar === 'function') updateFocusVBar(false);
       });
     }
 
@@ -4887,6 +6047,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (e.key === 's' || e.key === 'S') setTool(toolMode === 'sort' ? 'browse' : 'sort');
       if (e.key === 'h' || e.key === 'H') { e.preventDefault(); togglePinsVisible(); return; }
       if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleCompareSync(); return; }
+      if (e.key === 'g' || e.key === 'G') { e.preventDefault(); toggleFoldGuide(); return; }
+      if (_mobileModalOpen && e.key === 'Escape') { e.preventDefault(); closeMobileModal(); return; }
       if (focusIdx >= 0) {
         if (e.key === 'Escape') { closeFocusOverlay(); return; }
         if (e.key === 'ArrowLeft') { stepFocus(-1); return; }
@@ -5096,6 +6258,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                   ${botProse}
                 </article>
                 <div class="pin-layer" id="pin-layer-${idx}"></div>
+                ${isPatch ? '' : `<div class="wx-fold-layer" id="fold-layer-${idx}"></div>`}
               </main>
               <div class="pin-rail" id="pin-rail-${idx}"></div>
             </div>
@@ -5110,6 +6273,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       applyFilters();
       renderPins();
       renderLineageEdges();
+      renderFoldGuides();
       syncArtboardResizeObserver();
     }
 
@@ -5286,11 +6450,96 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       return cur;
     }
 
-    /* ---------- Horizontal Swipe Drag-to-Scroll (Plan B: inertia + compare sync) ---------- */
+    /* ---------- Swipe Drag-to-Scroll (Horizontal + Focus Vertical Grab, Axis Lock & Inertia) ---------- */
     let _hScrollDrag = null;
     let _hScrollAnimId = 0;
+    let _vScrollAnimId = 0;
+    let _vBarHideTimer = 0;
     let _suppressHScrollClickUntil = 0;
     let _syncingHScroll = false;
+
+    function getFocusFitScale() {
+      const wrap = document.getElementById('focus-phone-wrap');
+      const s = Number(wrap?.dataset?.fitScale || 1);
+      return s > 0.05 ? s : 1;
+    }
+    function hideFocusVBarSoon(ms = 700) {
+      if (_vBarHideTimer) clearTimeout(_vBarHideTimer);
+      _vBarHideTimer = setTimeout(() => {
+        _vBarHideTimer = 0;
+        const bar = document.getElementById('focus-vbar');
+        if (bar && !(_hScrollDrag && _hScrollDrag.axis === 'v') && !_vScrollAnimId) {
+          bar.classList.remove('is-scrolling');
+        }
+      }, ms);
+    }
+    function updateFocusVBar(show = true) {
+      const scroller = document.getElementById('focus-scroll-area');
+      const bar = document.getElementById('focus-vbar');
+      const thumb = document.getElementById('focus-vbar-thumb');
+      const phone = document.getElementById('focus-phone');
+      if (!scroller || !bar || !thumb || !phone) return;
+      if (!phone.classList.contains('has-wx-chrome')) {
+        bar.classList.remove('is-scrolling');
+        return;
+      }
+      const ch = scroller.clientHeight;
+      const sh = scroller.scrollHeight;
+      const maxScroll = sh - ch;
+      if (maxScroll <= 2 || ch <= 0) {
+        bar.classList.remove('is-scrolling');
+        return;
+      }
+      const trackH = Math.max(0, bar.clientHeight || (ch - 8));
+      const thumbH = Math.max(24, Math.round((ch / sh) * trackH));
+      const travel = Math.max(0, trackH - thumbH);
+      const y = travel * Math.max(0, Math.min(1, scroller.scrollTop / maxScroll));
+      thumb.style.height = thumbH + 'px';
+      thumb.style.transform = `translateY(${y.toFixed(1)}px)`;
+      if (show) {
+        bar.classList.add('is-scrolling');
+        hideFocusVBarSoon(700);
+      }
+    }
+    function stopFocusVMomentum() {
+      if (_vScrollAnimId) {
+        cancelAnimationFrame(_vScrollAnimId);
+        _vScrollAnimId = 0;
+      }
+    }
+    function startFocusVMomentum(el, vyScroll) {
+      stopFocusVMomentum();
+      const speed = Math.abs(vyScroll);
+      if (speed < 0.08 || _reducedMotion()) {
+        hideFocusVBarSoon(550);
+        return;
+      }
+      const maxScroll = el.scrollHeight - el.clientHeight;
+      if (maxScroll <= 0) return;
+      const tau = -1 / Math.log(CAM_RATE);
+      const duration = Math.min(1800, tau * Math.log(speed / 0.015));
+      const startTop = el.scrollTop;
+      const t0 = performance.now();
+      const tick = (now) => {
+        if (!el.isConnected || focusIdx < 0) {
+          _vScrollAnimId = 0;
+          hideFocusVBarSoon(400);
+          return;
+        }
+        const elapsed = Math.max(0, now - t0);
+        const k = tau * (1 - Math.exp(-Math.min(elapsed, duration) / tau));
+        const nextTop = Math.max(0, Math.min(maxScroll, startTop + vyScroll * k));
+        el.scrollTop = nextTop;
+        updateFocusVBar(true);
+        if (elapsed >= duration || nextTop === 0 || nextTop === maxScroll) {
+          _vScrollAnimId = 0;
+          hideFocusVBarSoon(700);
+          return;
+        }
+        _vScrollAnimId = requestAnimationFrame(tick);
+      };
+      _vScrollAnimId = requestAnimationFrame(tick);
+    }
 
     function isHScrollable(el) {
       if (!el || el.nodeType !== 1) return false;
@@ -5389,34 +6638,68 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!_hScrollDrag) return;
       const d = _hScrollDrag;
       _hScrollDrag = null;
-      d.el.classList.remove('is-hdragging');
+      if (d.el) d.el.classList.remove('is-hdragging');
+      if (d.vEl) d.vEl.classList.remove('is-vdragging');
       if (d.moved) {
         _suppressHScrollClickUntil = performance.now() + 260;
         if (commit) {
-          const [vx] = computeReleaseVelocity(d.samples, performance.now());
-          startHScrollMomentum(d.el, d.stage, -vx / d.scale);
+          const [vx, vy] = computeReleaseVelocity(d.samples, performance.now());
+          if (d.axis === 'v' && d.vEl) {
+            startFocusVMomentum(d.vEl, -vy / d.scale);
+          } else if (d.axis === 'h' && d.el) {
+            startHScrollMomentum(d.el, d.stage, -vx / d.scale);
+          }
+        } else if (d.axis === 'v') {
+          hideFocusVBarSoon(550);
         }
       }
     }
     document.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || spaceDown) return;
+      if (e.button !== 0 || spaceDown || e.altKey) return;
+      if (e.target.closest && e.target.closest('.ab-hover-bar, .ab-menu, button, input, textarea, select, a, summary, .pin, .pin-region, .pin-cluster, .sort-bar, .wx-sim-top, .wx-sim-bottom')) return;
+      const focusArea = e.target.closest && e.target.closest('#focus-scroll-area');
       const stage = e.target.closest && e.target.closest('.stage-host');
-      if (!stage) return;
-      const isFocus = stage.id === 'focus-stage';
-      if (!isFocus && toolMode !== 'browse') return;
-      if (e.target.closest && e.target.closest('.ab-hover-bar, .ab-menu, button, input, textarea, select, .pin, .pin-region, .pin-cluster, .sort-bar')) return;
+      if (focusArea) {
+        stopHScrollMomentum();
+        stopFocusVMomentum();
+        const hEl = (stage && stage.id === 'focus-stage') ? findHScrollTarget(e.target, stage) : null;
+        const vEl = isFocusGrabActive() ? focusArea : null;
+        if (!hEl && !vEl) return;
+        const now = performance.now();
+        _hScrollDrag = {
+          isFocus: true,
+          el: hEl,
+          vEl,
+          stage: hEl ? stage : null,
+          axis: null,
+          scale: getFocusFitScale(),
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startLeft: hEl ? hEl.scrollLeft : 0,
+          startTop: vEl ? vEl.scrollTop : 0,
+          moved: false,
+          samples: [[now, e.clientX, e.clientY]]
+        };
+        return;
+      }
+      if (!stage || toolMode !== 'browse') return;
       const scroller = findHScrollTarget(e.target, stage);
       if (!scroller) return;
       stopHScrollMomentum();
       const now = performance.now();
       _hScrollDrag = {
+        isFocus: false,
         el: scroller,
+        vEl: null,
         stage,
-        scale: isFocus ? 1 : (cam.scale || 1),
+        axis: 'h',
+        scale: cam.scale || 1,
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
         startLeft: scroller.scrollLeft,
+        startTop: 0,
         moved: false,
         samples: [[now, e.clientX, e.clientY]]
       };
@@ -5425,18 +6708,39 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!_hScrollDrag || e.pointerId !== _hScrollDrag.pointerId) return;
       const d = _hScrollDrag;
       const dx = e.clientX - d.startX;
-      if (!d.moved && Math.abs(dx) >= 5) {
+      const dy = e.clientY - d.startY;
+      if (!d.moved) {
+        if (!d.isFocus) {
+          if (Math.abs(dx) < 5) return;
+          d.axis = 'h';
+        } else {
+          if (Math.hypot(dx, dy) < 5) return;
+          if (d.el && d.vEl) {
+            d.axis = Math.abs(dy) > Math.abs(dx) * 1.1 ? 'v' : 'h';
+          } else {
+            d.axis = d.vEl ? 'v' : 'h';
+          }
+        }
         d.moved = true;
-        d.el.classList.add('is-hdragging');
+        if (d.axis === 'v' && d.vEl) {
+          d.vEl.classList.add('is-vdragging');
+          hideRatioBadge();
+        } else if (d.axis === 'h' && d.el) {
+          d.el.classList.add('is-hdragging');
+        }
         const sel = window.getSelection && window.getSelection();
         if (sel && sel.removeAllRanges) sel.removeAllRanges();
       }
-      if (!d.moved) return;
-      d.el.scrollLeft = d.startLeft - dx / d.scale;
+      if (d.axis === 'v' && d.vEl) {
+        d.vEl.scrollTop = d.startTop - dy / d.scale;
+        updateFocusVBar(true);
+      } else if (d.axis === 'h' && d.el) {
+        d.el.scrollLeft = d.startLeft - dx / d.scale;
+        syncHScrollToPeers(d.stage, d.el);
+      }
       const now = performance.now();
       d.samples.push([now, e.clientX, e.clientY]);
       if (d.samples.length > 16) d.samples.shift();
-      syncHScrollToPeers(d.stage, d.el);
     });
     window.addEventListener('pointerup', (e) => {
       if (_hScrollDrag && e.pointerId === _hScrollDrag.pointerId) finishHScrollDrag(true);
@@ -5446,10 +6750,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     });
     window.addEventListener('blur', () => finishHScrollDrag(false));
     document.addEventListener('dragstart', (e) => {
-      if (e.target.closest && e.target.closest('[data-hscroll="1"]')) e.preventDefault();
+      if (e.target.closest && (e.target.closest('[data-hscroll="1"]') || (isFocusGrabActive() && e.target.closest('#focus-scroll-area')))) {
+        e.preventDefault();
+      }
     });
     document.addEventListener('wheel', () => {
       if (_hScrollAnimId) stopHScrollMomentum();
+      if (_vScrollAnimId) stopFocusVMomentum();
     }, { passive: true, capture: true });
     document.addEventListener('scroll', (e) => {
       if (!compareSync || _syncingHScroll || _hScrollDrag) return;
@@ -7500,11 +8807,28 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     if (typeof prefs.navOpen === 'boolean') navOpen = prefs.navOpen;
     if (typeof prefs.minimapOpen === 'boolean') minimapOpen = prefs.minimapOpen;
     if (typeof prefs.minimapAutoFit === 'boolean') minimapAutoFit = prefs.minimapAutoFit;
+    if (typeof prefs.focusChromeOn === 'boolean') focusChromeOn = prefs.focusChromeOn;
+    if (prefs.articlePadMode === 0 || prefs.articlePadMode === 16) articlePadMode = prefs.articlePadMode;
+    if (typeof prefs.showFoldGuide === 'boolean') showFoldGuide = prefs.showFoldGuide;
+    if (typeof prefs.focusFitScale === 'boolean') focusFitScale = prefs.focusFitScale;
+    if (['auto', 'on', 'off'].includes(prefs.focusGrabMode)) focusGrabMode = prefs.focusGrabMode;
     applyNavPanelUI(false);
     bindNavEdgePeek();
     applyMinimapUI(false);
     bindMinimapEvents();
-    setViewport(prefs.viewport || 375);
+    if (typeof prefs.devicePreset === 'string' && DEVICE_PRESETS.some(p => p.id === prefs.devicePreset)) {
+      setDevicePreset(prefs.devicePreset);
+    } else {
+      setViewport(prefs.viewport || 375);
+    }
+    const focusScrollerEl = document.getElementById('focus-scroll-area');
+    if (focusScrollerEl) focusScrollerEl.addEventListener('scroll', () => {
+      syncFocusNavTitle();
+      if (typeof updateFocusVBar === 'function') updateFocusVBar(true);
+    }, { passive: true });
+    document.addEventListener('pointermove', updateRatioBadgeForEvent, { passive: true });
+    document.addEventListener('wheel', () => hideRatioBadge(), { passive: true });
+    document.addEventListener('scroll', () => hideRatioBadge(), { passive: true, capture: true });
     applyDark(Boolean(prefs.dark));
     applyAvoidOverlap(autoAvoidOverlap, false);
     if (EMBEDDED_FB.meta && Object.keys(EMBEDDED_FB.meta).length) variantMeta = EMBEDDED_FB.meta;
@@ -7546,7 +8870,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     layoutMinimap();
     bindTooltips();
     document.addEventListener('visibilitychange', () => syncArtboardSmil());
-    window.addEventListener('resize', () => { drawMinimap(); scheduleSmilViewportSync(); });
+    window.addEventListener('resize', () => { drawMinimap(); scheduleSmilViewportSync(); applyFocusFitScale(); hideRatioBadge(); });
     initServerAndPoll();
   </script>
 </body>
@@ -8041,6 +9365,933 @@ def _pick_free_port(preferred: int) -> int:
         return int(s.getsockname()[1])
 
 
+def _detect_lan_ips() -> list[str]:
+    """Detect local IPv4 addresses suitable for same-LAN phone scanning."""
+    seen: list[str] = []
+
+    def _add(ip: str) -> None:
+        ip = ip.strip()
+        if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip):
+            return
+        if ip.startswith("127.") or ip.startswith("169.254.") or ip.startswith("0.") or ip == "255.255.255.255":
+            return
+        if ip not in seen:
+            seen.append(ip)
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(0.2)
+            s.connect(("8.8.8.8", 80))
+            _add(s.getsockname()[0])
+    except OSError:
+        pass
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            if info and info[4]:
+                _add(str(info[4][0]))
+    except OSError:
+        pass
+
+    if sys.platform == "darwin" or sys.platform.startswith("linux"):
+        try:
+            proc = subprocess.run(
+                ["ifconfig"] if sys.platform == "darwin" else ["ip", "-4", "addr", "show"],
+                capture_output=True,
+                text=True,
+                timeout=1.0,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                for m in re.finditer(r"\binet\s+(\d{1,3}(?:\.\d{1,3}){3})\b", proc.stdout):
+                    _add(m.group(1))
+        except Exception:
+            pass
+
+    def _rank(ip: str) -> int:
+        if ip.startswith("192.168."):
+            return 0
+        if ip.startswith("10."):
+            return 1
+        parts = ip.split(".")
+        if parts[0] == "172" and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
+            return 2
+        return 3
+
+    seen.sort(key=_rank)
+    return seen
+
+
+# ---------- Pure-Python QR Code SVG (ISO/IEC 18004, Byte Mode, ECC L, V1-V6) ----------
+_QR_SPECS = {
+    # version: (size, total_data, ec_per_block, block_data_sizes, align_centers, rem_bits)
+    1: (21, 19, 7, (19,), (), 0),
+    2: (25, 34, 10, (34,), (6, 18), 7),
+    3: (29, 55, 15, (55,), (6, 22), 7),
+    4: (33, 80, 20, (80,), (6, 26), 7),
+    5: (37, 108, 26, (108,), (6, 30), 7),
+    6: (41, 136, 18, (68, 68), (6, 34), 7),
+}
+
+
+def _gf_mul(a: int, b: int) -> int:
+    res = 0
+    while b:
+        if b & 1:
+            res ^= a
+        a <<= 1
+        if a & 0x100:
+            a ^= 0x11D
+        b >>= 1
+    return res
+
+
+def _rs_ec_codewords(data: list[int], ec_len: int) -> list[int]:
+    gen = [1]
+    exp_val = 1
+    for _ in range(ec_len):
+        nxt = [0] * (len(gen) + 1)
+        for j, coef in enumerate(gen):
+            nxt[j] ^= coef
+            nxt[j + 1] ^= _gf_mul(coef, exp_val)
+        gen = nxt
+        exp_val = _gf_mul(exp_val, 2)
+    rem = [0] * ec_len
+    for byte in data:
+        factor = byte ^ rem[0]
+        rem = rem[1:] + [0]
+        for j in range(ec_len):
+            rem[j] ^= _gf_mul(gen[j + 1], factor)
+    return rem
+
+
+def _qr_format_bits(mask: int) -> int:
+    # ECC L indicator = 01
+    data = (0b01 << 3) | (mask & 0x7)
+    d = data << 10
+    for i in range(4, -1, -1):
+        if d & (1 << (i + 10)):
+            d ^= 0x537 << i
+    return ((data << 10) | d) ^ 0x5412
+
+
+def _qr_mask_cond(mask: int, r: int, c: int) -> bool:
+    if mask == 0:
+        return (r + c) % 2 == 0
+    if mask == 1:
+        return r % 2 == 0
+    if mask == 2:
+        return c % 3 == 0
+    if mask == 3:
+        return (r + c) % 3 == 0
+    if mask == 4:
+        return (r // 2 + c // 3) % 2 == 0
+    if mask == 5:
+        return ((r * c) % 2 + (r * c) % 3) == 0
+    if mask == 6:
+        return ((r * c) % 2 + (r * c) % 3) % 2 == 0
+    return ((r + c) % 2 + (r * c) % 3) % 2 == 0
+
+
+def _qr_penalty(mat: list[list[int]]) -> int:
+    n = len(mat)
+    score = 0
+    for i in range(n):
+        run_r = 1
+        run_c = 1
+        for j in range(1, n):
+            if mat[i][j] == mat[i][j - 1]:
+                run_r += 1
+            else:
+                if run_r >= 5:
+                    score += run_r - 2
+                run_r = 1
+            if mat[j][i] == mat[j - 1][i]:
+                run_c += 1
+            else:
+                if run_c >= 5:
+                    score += run_c - 2
+                run_c = 1
+        if run_r >= 5:
+            score += run_r - 2
+        if run_c >= 5:
+            score += run_c - 2
+    for r in range(n - 1):
+        for c in range(n - 1):
+            v = mat[r][c]
+            if v == mat[r][c + 1] == mat[r + 1][c] == mat[r + 1][c + 1]:
+                score += 3
+    pat1 = (1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0)
+    pat2 = (0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1)
+    for r in range(n):
+        row = mat[r]
+        for c in range(n - 10):
+            seg = tuple(row[c : c + 11])
+            if seg == pat1 or seg == pat2:
+                score += 40
+    for c in range(n):
+        col = [mat[r][c] for r in range(n)]
+        for r in range(n - 10):
+            seg = tuple(col[r : r + 11])
+            if seg == pat1 or seg == pat2:
+                score += 40
+    dark = sum(sum(row) for row in mat)
+    pct = (dark * 100) / (n * n)
+    score += int(abs(pct - 50) // 5) * 10
+    return score
+
+
+def _qr_matrix(text: str) -> list[list[int]] | None:
+    raw = text.encode("utf-8")
+    ver = 0
+    for v in range(1, 7):
+        _, total_data, _, _, _, _ = _QR_SPECS[v]
+        if len(raw) + 2 <= total_data:
+            ver = v
+            break
+    if not ver:
+        return None
+    size, total_data, ec_len, block_sizes, align_centers, rem_bits = _QR_SPECS[ver]
+    bits: list[int] = []
+
+    def _push(val: int, width: int) -> None:
+        for i in range(width - 1, -1, -1):
+            bits.append((val >> i) & 1)
+
+    _push(0b0100, 4)  # byte mode
+    _push(len(raw), 8)
+    for b in raw:
+        _push(b, 8)
+    max_bits = total_data * 8
+    _push(0, min(4, max_bits - len(bits)))
+    while len(bits) % 8 != 0:
+        bits.append(0)
+    data_cw: list[int] = []
+    for i in range(0, len(bits), 8):
+        byte = 0
+        for bit in bits[i : i + 8]:
+            byte = (byte << 1) | bit
+        data_cw.append(byte)
+    pad_toggle = 0
+    while len(data_cw) < total_data:
+        data_cw.append(0xEC if pad_toggle % 2 == 0 else 0x11)
+        pad_toggle += 1
+
+    blocks: list[list[int]] = []
+    ec_blocks: list[list[int]] = []
+    off = 0
+    for bs in block_sizes:
+        blk = data_cw[off : off + bs]
+        off += bs
+        blocks.append(blk)
+        ec_blocks.append(_rs_ec_codewords(blk, ec_len))
+    stream_cw: list[int] = []
+    for i in range(max(block_sizes)):
+        for blk in blocks:
+            if i < len(blk):
+                stream_cw.append(blk[i])
+    for i in range(ec_len):
+        for eb in ec_blocks:
+            stream_cw.append(eb[i])
+
+    stream_bits: list[int] = []
+    for b in stream_cw:
+        for i in range(7, -1, -1):
+            stream_bits.append((b >> i) & 1)
+    stream_bits.extend([0] * rem_bits)
+
+    base: list[list[int]] = [[-1] * size for _ in range(size)]
+    reserved: list[list[bool]] = [[False] * size for _ in range(size)]
+
+    def _set_func(r: int, c: int, val: int) -> None:
+        if 0 <= r < size and 0 <= c < size:
+            base[r][c] = val
+            reserved[r][c] = True
+
+    def _place_finder(r0: int, c0: int) -> None:
+        for dr in range(-1, 8):
+            for dc in range(-1, 8):
+                r, c = r0 + dr, c0 + dc
+                if not (0 <= r < size and 0 <= c < size):
+                    continue
+                if 0 <= dr <= 6 and 0 <= dc <= 6:
+                    on_border = dr in (0, 6) or dc in (0, 6)
+                    in_center = 2 <= dr <= 4 and 2 <= dc <= 4
+                    _set_func(r, c, 1 if (on_border or in_center) else 0)
+                else:
+                    _set_func(r, c, 0)
+
+    _place_finder(0, 0)
+    _place_finder(0, size - 7)
+    _place_finder(size - 7, 0)
+
+    for i in range(8, size - 8):
+        val = 1 if i % 2 == 0 else 0
+        if not reserved[6][i]:
+            _set_func(6, i, val)
+        if not reserved[i][6]:
+            _set_func(i, 6, val)
+
+    for ar in align_centers:
+        for ac in align_centers:
+            if (ar == 6 and ac == 6) or (ar == 6 and ac == align_centers[-1]) or (ar == align_centers[-1] and ac == 6):
+                continue
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    is_dark = max(abs(dr), abs(dc)) != 1
+                    _set_func(ar + dr, ac + dc, 1 if is_dark else 0)
+
+    # Dark module
+    _set_func(4 * ver + 9, 8, 1)
+
+    # Reserve format info modules
+    for i in range(9):
+        if i != 6:
+            reserved[8][i] = True
+            reserved[i][8] = True
+    for i in range(8):
+        reserved[8][size - 1 - i] = True
+    for i in range(7):
+        reserved[size - 1 - i][8] = True
+
+    # Place data bits
+    bit_idx = 0
+    upward = True
+    col = size - 1
+    while col > 0:
+        if col == 6:
+            col -= 1
+        rows = range(size - 1, -1, -1) if upward else range(size)
+        for r in rows:
+            for dc in (0, -1):
+                c = col + dc
+                if not reserved[r][c]:
+                    base[r][c] = stream_bits[bit_idx] if bit_idx < len(stream_bits) else 0
+                    bit_idx += 1
+        upward = not upward
+        col -= 2
+
+    best_mat: list[list[int]] | None = None
+    best_score = 10**9
+    for mask in range(8):
+        mat = [row[:] for row in base]
+        for r in range(size):
+            for c in range(size):
+                if not reserved[r][c] and _qr_mask_cond(mask, r, c):
+                    mat[r][c] ^= 1
+        fmt = _qr_format_bits(mask)
+        # Copy 1 around top-left finder (bit 14 -> (8,0)..(8,5),(8,7),(8,8),(7,8),(5,8)..(0,8))
+        tl_coords = [
+            (8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8),
+            (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8),
+        ]
+        # Copy 2 split bottom-left & top-right (bit 14 -> (size-1,8)..(size-7,8),(8,size-8)..(8,size-1))
+        other_coords = [
+            (size - 1, 8), (size - 2, 8), (size - 3, 8), (size - 4, 8),
+            (size - 5, 8), (size - 6, 8), (size - 7, 8),
+            (8, size - 8), (8, size - 7), (8, size - 6), (8, size - 5),
+            (8, size - 4), (8, size - 3), (8, size - 2), (8, size - 1),
+        ]
+        for i in range(15):
+            bit = (fmt >> (14 - i)) & 1
+            r1, c1 = tl_coords[i]
+            mat[r1][c1] = bit
+            r2, c2 = other_coords[i]
+            mat[r2][c2] = bit
+        sc = _qr_penalty(mat)
+        if sc < best_score:
+            best_score = sc
+            best_mat = mat
+    return best_mat
+
+
+def _qr_svg(text: str, module_px: int = 6, border: int = 4) -> str:
+    mat = _qr_matrix(text)
+    if not mat:
+        return ""
+    n = len(mat)
+    dim = (n + border * 2) * module_px
+    parts: list[str] = []
+    for r, row in enumerate(mat):
+        c = 0
+        while c < n:
+            if row[c]:
+                start = c
+                while c < n and row[c]:
+                    c += 1
+                x = (start + border) * module_px
+                y = (r + border) * module_px
+                w = (c - start) * module_px
+                parts.append(f"M{x} {y}h{w}v{module_px}h-{w}z")
+            else:
+                c += 1
+    d = "".join(parts)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {dim} {dim}" '
+        f'width="{dim}" height="{dim}" shape-rendering="crispEdges" role="img" aria-label="真机扫码二维码">'
+        f'<rect width="{dim}" height="{dim}" fill="#FFFFFF"/>'
+        f'<path d="{d}" fill="#111111"/></svg>'
+    )
+
+
+def _render_mobile_html(
+    title: str,
+    variant: dict,
+    all_variants: list[dict],
+    idx: int,
+    token: str,
+    pad_px: int,
+    version: str,
+    show_bar: bool = False,
+) -> str:
+    safe_title = html.escape(title)
+    safe_label = html.escape(str(variant.get("label") or f"方案 {idx + 1}"))
+    safe_ver = html.escape(version)
+    pad = 0 if int(pad_px) == 0 else 16
+    nav_opts = "".join(
+        f'<option value="{i}"{" selected" if i == idx else ""}>{html.escape(str(v.get("label") or f"方案 {i + 1}"))}</option>'
+        for i, v in enumerate(all_variants)
+    )
+    snippet = str(variant.get("snippet") or "")
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<base href="/m/{token}/" />
+<title>{safe_label} · {safe_title}</title>
+<style>
+  :root {{
+    --bg: #FFFFFF;
+    --fg: #222222;
+    --muted: #7F7F7F;
+    --border: rgba(0, 0, 0, 0.08);
+    --pad-x: {pad}px;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bot: env(safe-area-inset-bottom, 0px);
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root:not([data-theme="light"]) {{
+      --bg: #191919;
+      --fg: #E5E5E5;
+      --muted: #8E8E93;
+      --border: rgba(255, 255, 255, 0.12);
+    }}
+  }}
+  :root[data-theme="dark"] {{
+    --bg: #191919;
+    --fg: #E5E5E5;
+    --muted: #8E8E93;
+    --border: rgba(255, 255, 255, 0.12);
+  }}
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }}
+  .safe-probe {{
+    position: fixed;
+    top: 0; left: 0;
+    width: 0; height: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    visibility: hidden;
+    pointer-events: none;
+  }}
+  .m-head {{
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 10px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .m-title {{
+    margin: 0 0 6px;
+    font-size: 20px;
+    line-height: 1.38;
+    font-weight: 700;
+  }}
+  .m-sub {{
+    font-size: 12px;
+    color: var(--muted);
+  }}
+  .m-article {{
+    padding: 14px var(--pad-x) calc(84px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+  }}
+  .m-article section::-webkit-scrollbar {{ display: none; }}
+  .m-banner {{
+    display: none;
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 12px;
+    z-index: 60;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #D4532A;
+    color: #FFF;
+    font-size: 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }}
+  .m-banner.show {{ display: flex; }}
+  .m-banner button {{
+    border: none;
+    background: rgba(255,255,255,0.22);
+    color: #FFF;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+  }}
+  .m-pill {{
+    position: fixed;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 50;
+    background: rgba(20, 20, 19, 0.92);
+    color: #F5F1E8;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    padding: 8px 10px;
+    font-size: 11px;
+    line-height: 1.45;
+    max-width: calc(100vw - 20px);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.32);
+    font-variant-numeric: tabular-nums;
+  }}
+  .m-pill.collapsed .m-pill-body {{ display: none; }}
+  .m-pill-head {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 600;
+  }}
+  .m-pill-tools {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+  }}
+  .m-pill button, .m-pill select {{
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.1);
+    color: #F5F1E8;
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 11px;
+    font-family: inherit;
+  }}
+  .m-wx-bottom {{
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    user-select: none;
+  }}
+  body.show-wx-bar .m-wx-bottom {{ display: flex; }}
+  body.show-wx-bar .m-pill {{
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }}
+  body.show-wx-bar .m-article {{
+    padding-bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+  }}
+  .m-wx-bar {{
+    height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+  }}
+  .m-wx-comment {{
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    border-radius: 999px;
+    background: rgba(127,127,127,0.12);
+    color: var(--muted);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+  }}
+  .m-wx-icons {{
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--fg);
+    opacity: 0.78;
+    flex-shrink: 0;
+  }}
+  .m-wx-icon {{
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+  }}
+</style>
+</head>
+<body class="{"show-wx-bar" if show_bar else ""}">
+  <div class="safe-probe" id="safe-probe"></div>
+  <div class="m-banner" id="m-banner">
+    <span>电脑端已更新内容</span>
+    <button type="button" onclick="location.reload()">刷新</button>
+  </div>
+  <header class="m-head">
+    <h1 class="m-title">{safe_title}</h1>
+    <div class="m-sub">{safe_label} · 局域网真机实测（仅测尺寸与动效，发布前仍需草稿箱手机预览）</div>
+  </header>
+  <main class="m-article" id="m-article">
+    {snippet}
+  </main>
+  <div class="m-wx-bottom" id="m-wx-bottom" aria-hidden="true">
+    <div class="m-wx-bar">
+      <div class="m-wx-comment">写留言…</div>
+      <div class="m-wx-icons">
+        <span class="m-wx-icon" title="赞"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 7l2-4.5c.8 0 1.5.7 1.5 1.5V6h3.8c.8 0 1.4.7 1.2 1.5l-.8 4.2c-.1.7-.7 1.3-1.5 1.3H5V7z"/><path d="M2.5 7H5v6H2.5z"/></svg></span>
+        <span class="m-wx-icon" title="在看/喜欢"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 13.5S2.5 9.8 2.5 6.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 1.6c0 3.6-5.5 7.3-5.5 7.3z"/></svg></span>
+        <span class="m-wx-icon" title="转发"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9.5 3.5L13.5 7.5 9.5 11.5"/><path d="M13 7.5H6.5a4 4 0 0 0-4 4v1.5"/></svg></span>
+      </div>
+    </div>
+  </div>
+  <aside class="m-pill" id="m-pill">
+    <div class="m-pill-head">
+      <span id="m-readout">读取视口中…</span>
+      <button type="button" onclick="togglePill()" id="m-pill-toggle">收起</button>
+    </div>
+    <div class="m-pill-body">
+      <div id="m-detail" style="color:#CFC8BC;margin-top:2px;"></div>
+      <div class="m-pill-tools">
+        <select aria-label="切换方案" onchange="location.href='/m/{token}/' + this.value + '?pad=' + curPad + (curBar ? '&bar=1' : '')">{nav_opts}</select>
+        <button type="button" onclick="togglePad()" id="m-pad-btn">留白 {pad}px</button>
+        <button type="button" onclick="toggleWxBar()" id="m-bar-btn">底栏: {"开" if show_bar else "关"}</button>
+        <button type="button" onclick="toggleTheme()">深/浅</button>
+        <button type="button" onclick="location.reload()">重播</button>
+      </div>
+    </div>
+  </aside>
+<script>
+  const TOKEN = {json.dumps(token)};
+  const CUR_IDX = {idx};
+  const INIT_VER = {json.dumps(safe_ver)};
+  let curPad = {pad};
+  let curBar = {1 if show_bar else 0};
+  const WX_BAR_H = 50;
+  try {{
+    const savedBar = localStorage.getItem('wxsvg_mobile_bar');
+    if (!location.search.includes('bar=') && savedBar !== null) {{
+      curBar = savedBar === '1' ? 1 : 0;
+      document.body.classList.toggle('show-wx-bar', !!curBar);
+      document.getElementById('m-bar-btn').textContent = '底栏: ' + (curBar ? '开' : '关');
+    }}
+  }} catch (e) {{}}
+  function measure() {{
+    const probe = document.getElementById('safe-probe');
+    const cs = probe ? getComputedStyle(probe) : null;
+    const top = Math.round(parseFloat(cs ? cs.paddingTop : 0) || 0);
+    const bot = Math.round(parseFloat(cs ? cs.paddingBottom : 0) || 0);
+    const vw = Math.round(window.innerWidth || 0);
+    const vh = Math.round(window.innerHeight || 0);
+    const dpr = Number((window.devicePixelRatio || 1).toFixed(2));
+    const isWx = /MicroMessenger/i.test(navigator.userAgent || '') ? 1 : 0;
+    const bodyW = Math.round(document.getElementById('m-article').clientWidth - curPad * 2);
+    const usableH = Math.max(0, vh - top - bot - (curBar ? WX_BAR_H : 0));
+    document.getElementById('m-readout').textContent = vw + '×' + vh + 'px · ' + (isWx ? '微信' : '浏览器');
+    document.getElementById('m-detail').textContent =
+      '正文宽 ' + bodyW + 'px' + (curBar ? (' · 文章可视约 ' + usableH + 'px(含底栏50估算)') : '') +
+      ' · 安全区 上' + top + '/下' + bot + ' · DPR ' + dpr;
+    return {{ vw, vh, top, bot, dpr, wx: isWx }};
+  }}
+  function togglePill() {{
+    const p = document.getElementById('m-pill');
+    const collapsed = p.classList.toggle('collapsed');
+    document.getElementById('m-pill-toggle').textContent = collapsed ? '展开' : '收起';
+  }}
+  function togglePad() {{
+    curPad = curPad === 0 ? 16 : 0;
+    document.documentElement.style.setProperty('--pad-x', curPad + 'px');
+    document.getElementById('m-pad-btn').textContent = '留白 ' + curPad + 'px';
+    measure();
+  }}
+  function toggleWxBar() {{
+    curBar = curBar ? 0 : 1;
+    document.body.classList.toggle('show-wx-bar', !!curBar);
+    document.getElementById('m-bar-btn').textContent = '底栏: ' + (curBar ? '开' : '关');
+    try {{ localStorage.setItem('wxsvg_mobile_bar', String(curBar)); }} catch (e) {{}}
+    measure();
+  }}
+  function toggleTheme() {{
+    const r = document.documentElement;
+    const isDark = r.getAttribute('data-theme') === 'dark' || (!r.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+    r.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  }}
+  async function ping() {{
+    const m = measure();
+    try {{
+      const qs = new URLSearchParams({{ vw: m.vw, vh: m.vh, top: m.top, bot: m.bot, dpr: m.dpr, wx: m.wx, idx: CUR_IDX }});
+      const r = await fetch('/m/' + TOKEN + '/ver?' + qs.toString(), {{ cache: 'no-store' }});
+      const d = await r.json();
+      if (d && d.version && d.version !== INIT_VER) {{
+        document.getElementById('m-banner').classList.add('show');
+      }}
+    }} catch (e) {{}}
+  }}
+  window.addEventListener('resize', measure);
+  ping();
+  setInterval(ping, 2000);
+</script>
+</body>
+</html>"""
+
+
+class _MobilePreviewManager:
+    IDLE_SECONDS = 1800  # 30 minutes
+
+    def __init__(
+        self,
+        title: str,
+        get_snapshot,
+        static_roots: list[Path],
+        static_exts: set[str],
+    ) -> None:
+        self._title = title
+        self._get_snapshot = get_snapshot
+        self._static_roots = static_roots
+        self._static_exts = static_exts
+        self._lock = threading.Lock()
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self._port = 0
+        self._token = ""
+        self._selected_ip = ""
+        self._last_seen = 0.0
+        self._last_device: dict | None = None
+
+    def _expire_if_idle_locked(self) -> None:
+        if self._server and self._last_seen and (time.monotonic() - self._last_seen > self.IDLE_SECONDS):
+            self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        srv = self._server
+        self._server = None
+        self._thread = None
+        self._port = 0
+        self._token = ""
+        self._last_device = None
+        if srv is not None:
+            threading.Thread(target=self._shutdown_srv, args=(srv,), daemon=True).start()
+
+    @staticmethod
+    def _shutdown_srv(srv: ThreadingHTTPServer) -> None:
+        try:
+            srv.shutdown()
+        except Exception:
+            pass
+        try:
+            srv.server_close()
+        except Exception:
+            pass
+
+    def _build_handler(self, token: str):
+        mgr = self
+        prefix = f"/m/{token}/"
+
+        class MobileHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args) -> None:
+                return
+
+            def do_POST(self) -> None:
+                self.send_response(405)
+                self.end_headers()
+
+            def do_PUT(self) -> None:
+                self.send_response(405)
+                self.end_headers()
+
+            def do_DELETE(self) -> None:
+                self.send_response(405)
+                self.end_headers()
+
+            def do_GET(self) -> None:
+                with mgr._lock:
+                    if not mgr._server or mgr._token != token:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    mgr._last_seen = time.monotonic()
+                parsed = urllib.parse.urlparse(self.path)
+                if not parsed.path.startswith(prefix):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                tail = urllib.parse.unquote(parsed.path[len(prefix):])
+                if tail == "ver":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    def _clamped_int(key: str, lo: int, hi: int) -> int:
+                        try:
+                            return max(lo, min(hi, int(float((qs.get(key) or ["0"])[0]))))
+                        except (TypeError, ValueError):
+                            return 0
+                    vw = _clamped_int("vw", 0, 4000)
+                    vh = _clamped_int("vh", 0, 4000)
+                    top = _clamped_int("top", 0, 300)
+                    bot = _clamped_int("bot", 0, 300)
+                    idx = _clamped_int("idx", 0, 999)
+                    try:
+                        dpr = max(0.5, min(6.0, round(float((qs.get("dpr") or ["1"])[0]), 2)))
+                    except (TypeError, ValueError):
+                        dpr = 1.0
+                    is_wx = (qs.get("wx") or ["0"])[0] == "1"
+                    if vw > 0 and vh > 0:
+                        with mgr._lock:
+                            mgr._last_device = {
+                                "vw": vw,
+                                "vh": vh,
+                                "top": top,
+                                "bot": bot,
+                                "dpr": dpr,
+                                "isWeChat": is_wx,
+                                "idx": idx,
+                                "updatedAt": datetime.now(timezone.utc).isoformat(),
+                            }
+                    _, ver = mgr._get_snapshot()
+                    body = json.dumps({"ok": True, "version": ver}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
+                if tail == "" or tail.isdigit():
+                    variants, ver = mgr._get_snapshot()
+                    if not variants:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    idx = int(tail) if tail.isdigit() else 0
+                    if idx < 0 or idx >= len(variants):
+                        idx = 0
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    pad = 0 if (qs.get("pad") or ["16"])[0] == "0" else 16
+                    show_bar = (qs.get("bar") or ["0"])[0] == "1"
+                    page = _render_mobile_html(mgr._title, variants[idx], variants, idx, token, pad, ver, show_bar=show_bar)
+                    body = page.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
+                if "\\" not in tail and "\x00" not in tail:
+                    rel_parts = [p for p in tail.split("/") if p not in ("", ".")]
+                    if rel_parts and ".." not in rel_parts:
+                        suffix = Path(rel_parts[-1]).suffix.lower()
+                        if suffix in mgr._static_exts:
+                            for root in mgr._static_roots:
+                                try:
+                                    root_res = root.resolve()
+                                    first = root / rel_parts[0]
+                                    if first.is_symlink() and len(rel_parts) > 1:
+                                        allowed_root = first.resolve()
+                                        if not allowed_root.is_dir():
+                                            continue
+                                    else:
+                                        allowed_root = root_res
+                                    cand = root.joinpath(*rel_parts).resolve()
+                                    cand.relative_to(allowed_root)
+                                except (OSError, ValueError):
+                                    continue
+                                if cand.is_file():
+                                    try:
+                                        data = cand.read_bytes()
+                                    except OSError:
+                                        continue
+                                    mime = mimetypes.guess_type(cand.name)[0] or "application/octet-stream"
+                                    self.send_response(200)
+                                    self.send_header("Content-Type", mime)
+                                    self.send_header("Cache-Control", "max-age=60")
+                                    self.send_header("X-Content-Type-Options", "nosniff")
+                                    self.send_header("Content-Length", str(len(data)))
+                                    self.end_headers()
+                                    self.wfile.write(data)
+                                    return
+
+                self.send_response(404)
+                self.end_headers()
+
+        return MobileHandler
+
+    def start(self, ip: str | None = None, idx: int = 0, pad: int = 16) -> dict:
+        ips = _detect_lan_ips()
+        with self._lock:
+            self._expire_if_idle_locked()
+            if ip and (ip in ips or ip == "127.0.0.1"):
+                self._selected_ip = ip
+            elif not self._selected_ip or (ips and self._selected_ip not in ips):
+                self._selected_ip = ips[0] if ips else "127.0.0.1"
+            if self._server is None:
+                token = secrets.token_hex(8)
+                handler = self._build_handler(token)
+                srv = ThreadingHTTPServer(("0.0.0.0", 0), handler)
+                port = int(srv.server_address[1])
+                thr = threading.Thread(target=srv.serve_forever, daemon=True)
+                thr.start()
+                self._server = srv
+                self._thread = thr
+                self._port = port
+                self._token = token
+                self._last_device = None
+            self._last_seen = time.monotonic()
+            return self._status_locked(ips, idx, pad)
+
+    def stop(self) -> dict:
+        with self._lock:
+            self._stop_locked()
+        return {"ok": True, "running": False, "ips": _detect_lan_ips(), "url": "", "qrSvg": "", "lastDevice": None}
+
+    def status(self, idx: int = 0, pad: int = 16) -> dict:
+        ips = _detect_lan_ips()
+        with self._lock:
+            self._expire_if_idle_locked()
+            return self._status_locked(ips, idx, pad)
+
+    def _status_locked(self, ips: list[str], idx: int, pad: int) -> dict:
+        if not self._server or not self._token:
+            return {"ok": True, "running": False, "ips": ips, "selectedIp": self._selected_ip, "url": "", "qrSvg": "", "lastDevice": None}
+        host = self._selected_ip or (ips[0] if ips else "127.0.0.1")
+        safe_idx = max(0, int(idx))
+        pad_q = "?pad=0" if int(pad) == 0 else ""
+        url = f"http://{host}:{self._port}/m/{self._token}/{safe_idx}{pad_q}"
+        return {
+            "ok": True,
+            "running": True,
+            "port": self._port,
+            "ips": ips,
+            "selectedIp": host,
+            "url": url,
+            "qrSvg": _qr_svg(url, module_px=6, border=4),
+            "lastDevice": dict(self._last_device) if self._last_device else None,
+        }
+
+
 def serve_canvas(
     raw_inputs: list[Path],
     output_path: Path | None,
@@ -8120,6 +10371,20 @@ def serve_canvas(
         rp = cand_root.absolute()
         if rp not in static_roots:
             static_roots.append(rp)
+
+    def _get_mobile_snapshot() -> tuple[list[dict], str]:
+        with lock:
+            paths_now, groups_now = scan_now()
+            ver = _compute_version(paths_now, comments_path, state_path, trash_root)
+            variants_now, _ = get_cached_state(paths_now, groups_now, ver)
+            return variants_now, ver
+
+    mobile_mgr = _MobilePreviewManager(
+        title=title,
+        get_snapshot=_get_mobile_snapshot,
+        static_roots=static_roots,
+        static_exts=static_exts,
+    )
 
     def _move_files_to_trash_locked(
         targets: list[Path],
@@ -8252,6 +10517,16 @@ def serve_canvas(
                 self._send_json({"ok": True, "items": _public_trash_items(items, trash_root)})
                 return
 
+            if parsed.path == "/api/mobile/status":
+                qs = urllib.parse.parse_qs(parsed.query)
+                try:
+                    m_idx = int((qs.get("idx") or ["0"])[0])
+                except (TypeError, ValueError):
+                    m_idx = 0
+                m_pad = 0 if (qs.get("pad") or ["16"])[0] == "0" else 16
+                self._send_json(mobile_mgr.status(idx=m_idx, pad=m_pad))
+                return
+
             if parsed.path == "/api/state":
                 qs = urllib.parse.parse_qs(parsed.query)
                 since = (qs.get("since") or [""])[0]
@@ -8308,6 +10583,25 @@ def serve_canvas(
                 data = self._read_json()
             except Exception as exc:
                 self._send_json({"ok": False, "error": f"invalid json: {exc}"}, 400)
+                return
+
+            if parsed.path == "/api/mobile/start":
+                req_ip = str(data.get("ip") or "").strip() or None
+                try:
+                    m_idx = int(data.get("idx") or 0)
+                except (TypeError, ValueError):
+                    m_idx = 0
+                m_pad = 0 if int(data.get("pad") if data.get("pad") is not None else 16) == 0 else 16
+                try:
+                    res = mobile_mgr.start(ip=req_ip, idx=m_idx, pad=m_pad)
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 500)
+                    return
+                self._send_json(res)
+                return
+
+            if parsed.path == "/api/mobile/stop":
+                self._send_json(mobile_mgr.stop())
                 return
 
             if parsed.path == "/api/comments":
@@ -8930,6 +11224,7 @@ def serve_canvas(
     except KeyboardInterrupt:
         pass
     finally:
+        mobile_mgr.stop()
         server.server_close()
     return 0
 

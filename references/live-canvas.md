@@ -17,12 +17,12 @@ python3 scripts/build_preview.py variant-a.html variant-b.html \
 Add `--full-article` for complete articles (hides top/bottom placeholder prose).
 
 Features built into the single HTML file:
-- **Infinite canvas & navigation**: drag blank space (or `Space` + drag / middle / right mouse) to pan; wheel / pinch to zoom around cursor; `Shift+0` (`100%`), `Shift+1` (fit all), `Shift+2` (focus selected); drag any artboard header to arrange freely; double-click title area to focus; layout persists in `localStorage`.
+- **Infinite canvas & navigation**: drag blank space (or `Space` + drag / middle / right mouse) to pan; wheel / pinch to zoom around cursor; `Shift+0` (`100%`), `Shift+1` (fit all), `Shift+2` (focus selected); `#canvas-viewport` uses `overflow: clip` to prevent stray scroll clipping; drag any artboard header to arrange freely; double-click title area to focus; layout persists in `localStorage`.
   - **Outline navigator & minimap**: collapsible left outline drawer peeks out on left-edge hover (`nav-edge-zone`) and pins/collapses cleanly; minimap highlights the selected card in place, clamps the viewport frame with concentric corners, and clicks jump straight to that artboard (`drag` pans without changing selection).
   - **Synced compare mode (`M`)**: pick 2+ cards via `比` in the outline (or card `⋯` menu) to auto-enable compare mode (falls back to viewport-visible cards if fewer than 2 are selected). Shares the SMIL scrub clock, mirrors `begin="click"` clicks across compared artboards with a visual ripple, and provides `居中` / `重播` (resets click states from `0s`) controls in the top pill.
   - **HUD, performance & tooltips**: theme-aware light/dark solid translucent bars (zero `backdrop-filter` blur), single-row artboard hover bar (segmented decision, primary copy/merge action, inline accordion lineage selector), global `#wx-tip` tooltips, and on-demand SMIL playback (`动画: 仅选中/悬停 (省电)` by default, paused outside viewport or during zoom).
   - **Lineage connectors**: four-way auto-routed Bezier curves (side-by-side, top/bottom, and arching over intervening cards) with fixed-size open chevrons (`#wx-arrow` / `#wx-arrow-patch`), hollow source rings, and canvas-colored halos for clear separation in light and dark modes.
-- **Viewports & Dark Mode**: `375 / 393 / 677px`, dark-mode contrast toggle, collapsible SMIL timeline scrubber, replay all.
+- **Viewports, Exact Width & Dark Mode**: `320 / 375 / 390 / 430 / 677px` (switching width preserves the current zoom level), exact inner width (`375px` with `16px` padding = `343px`, because `.phone` uses `box-shadow` instead of layout-stealing borders), toggleable `--article-pad-x` (`16px` / `0px`), dark-mode contrast toggle, collapsible SMIL timeline scrubber, replay all.
 - **Inline edits (`E` / 改字换图)**:
   - Double-click text or SVG `<text>`/`<tspan>` to edit while preserving surrounding styles and SVG attributes.
   - Drag a local image onto `<img>` or SVG `<image>` for instant `data:` preview. A warning banner reminds you WeChat strips `data:` URLs before publishing.
@@ -77,3 +77,18 @@ For localized `branch` comments (`branchScope: "patch"`, the default on pin/regi
 - Patch cards render compactly beside their parent (no fake article header or placeholder prose) with dashed lineage edges and disabled single-fragment copy/export buttons.
 - **套用到原稿** swaps only that module in the browser DOM temporarily (no disk write) so you can check surrounding color harmony.
 - **采纳并合并** (`POST /api/merge-patch`) checks `targetSha` for conflicts (`409 target_conflict`), backs up the parent to `.bak`, splices only the targeted span byte-for-byte (stripping the `wxsvg-patch` comment), re-validates, and moves the patch card plus sibling patches for the same module into `.wxsvg_trash/`.
+
+## 4. Real-Device Focus Preview & LAN QR Server
+
+- **Device presets in `逐张看`** (estimated iOS WeChat scrolled chrome heights, labeled `参考估算值` in UI):
+  - `SE1 320×568` (`20+44` top, `50+0` bottom → `454px` visible)
+  - `SE2/3 375×667` (`20+44` top, `50+0` bottom → `553px` visible)
+  - `X/mini 375×812` (`44+44` top, `50+34` bottom → `640px` visible)
+  - `12/13/14 390×844` (`47+44` top, `50+34` bottom → `669px` visible)
+  - `Pro Max 430×932` (`59+44` top, `50+34` bottom → `745px` visible)
+  - `PC/Mac 微信 677` (no mobile chrome bars)
+- **Independent toggles**: `上下栏: 开/关` (default ON inside `逐张看`, scrolls `.wechat-head` away and mirrors the title into the sticky nav bar), `留白: 16px / 通栏 0px` (`articlePadMode`, saved in `localStorage`), `适屏: 开/关` (`focusFitScale`), and `一屏参考线 (G)` (`showFoldGuide`, overlays dashed fold line and hover ratio badge showing px height & % of one visible screen, warning tint when `> 100%`).
+- **On-demand LAN QR real-device preview (`--serve` only)**:
+  - Main server stays strictly on `127.0.0.1` (`GET /api/mobile/status`, `POST /api/mobile/start`, `POST /api/mobile/stop`); write APIs are never exposed on the LAN.
+  - Starting the modal spawns an ephemeral read-only `ThreadingHTTPServer(("0.0.0.0", 0), MobileHandler)` gated by a random token (`/m/<token>/...`), rendered with a pure-stdlib QR Code SVG and selectable LAN IP.
+  - The phone page uses `viewport-fit=cover` and reports live `window.innerWidth × innerHeight`, `env(safe-area-inset-top/bottom)`, `devicePixelRatio`, and `MicroMessenger` detection back to the desktop modal via `/m/<token>/ver`; stopping the modal or hitting idle timeout tears down the ephemeral listener. Final WeChat sanitizer verification still requires pasting into a draft box and opening on a real phone.
